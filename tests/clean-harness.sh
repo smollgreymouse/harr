@@ -10,7 +10,11 @@ export HOME="${TMP}/home"
 export XDG_CONFIG_HOME="${HOME}/.config"
 export CODEX_HOME="${HOME}/.codex"
 export HARR_CODEX_DISABLE_CLI=1
-export HARR_ZCODE_HOME="${HOME}/.zcode"
+# Take over an ISOLATED home by default: an explicit HARR_ZCODE_HOME still opts
+# into a real one, but a bare local run must never rewrite the user's ~/.zcode.
+HARR_ZCODE_HOME="${HARR_ZCODE_HOME:-${TMP}/zcode-home}"
+mkdir -p "${HARR_ZCODE_HOME}"
+export HARR_ZCODE_HOME
 mkdir -p "${TMP}/bin"
 printf '#!/usr/bin/env bash\nexit 0\n' >"${TMP}/bin/systemctl"
 chmod 0755 "${TMP}/bin/systemctl"
