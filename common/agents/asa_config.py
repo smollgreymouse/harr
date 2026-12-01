@@ -17,6 +17,7 @@ DEFAULT_ENABLED = False
 VALID_EFFORTS = {"low", "medium", "high", "xhigh"}
 MARKER = "# harr-managed-agent-v1"
 ZCODE_MARKER = '// harr-managed-agent-v1'
+ZCODE_AGENT_MARKER = '<!-- harr-managed-agent-v1 -->'
 ZCODE_THOUGHT_LEVELS = {"low": "low", "medium": "high", "high": "high", "xhigh": "max"}
 
 ROLE_INSTRUCTIONS = """You are Harr's persistent architect-grade decision, bounded-analysis, and user-dialogue specialist.
@@ -83,6 +84,10 @@ def role_path() -> Path:
 
 def zcode_workflow_path() -> Path:
     return zcode_home() / "workflows" / "asa.dwf.ts"
+
+
+def zcode_agent_path() -> Path:
+    return zcode_home() / "agents" / "asa-architect.md"
 
 
 def load_state() -> dict[str, object]:
@@ -261,6 +266,48 @@ def apply_zcode_workflow(state: dict[str, object] | None = None, *, force: bool 
     return path
 
 
+def render_zcode_agent(state: dict[str, object]) -> str:
+    """Render the Harr-managed ZCode agent definition (~/.zcode/agents/asa-architect.md)."""
+    thought = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
+    return (
+        "---\n"
+        "name: asa-architect\n"
+        'description: "Harr persistent architect for material decisions, bounded explicit analysis, and routed user dialogue."\n'
+        f"model: {json.dumps(str(state['zcode_model']))}\n"
+        f"thoughtLevel: {thought}\n"
+        "tools: [Read]\n"
+        "---\n"
+        "\n"
+        f"{ZCODE_AGENT_MARKER}\n"
+        "\n"
+        f"{ROLE_INSTRUCTIONS_ZCODE}"
+    )
+
+
+def remove_managed_zcode_agent() -> bool:
+    path = zcode_agent_path()
+    if not path.exists():
+        return False
+    if ZCODE_AGENT_MARKER in path.read_text(encoding="utf-8", errors="replace"):
+        path.unlink()
+        return True
+    return False
+
+
+def apply_zcode_agent(state: dict[str, object] | None = None, *, force: bool = False) -> Path:
+    state = state or load_state()
+    path = zcode_agent_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not force:
+        if ZCODE_AGENT_MARKER not in path.read_text(encoding="utf-8", errors="replace"):
+            raise SystemExit(f"refusing to overwrite non-Harr Asa agent: {path}")
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_text(render_zcode_agent(state), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
 def sync_role(state: dict[str, object] | None = None, *, force: bool = False) -> Path | None:
     state = state or load_state()
     enabled = bool(state["enabled"])
@@ -269,8 +316,10 @@ def sync_role(state: dict[str, object] | None = None, *, force: bool = False) ->
         remove_managed_role()
     if enabled:
         apply_zcode_workflow(state, force=force)
+        apply_zcode_agent(state, force=force)
     else:
         remove_managed_zcode_workflow()
+        remove_managed_zcode_agent()
     return path
 
 
@@ -289,6 +338,11 @@ def print_status(state: dict[str, object]) -> None:
     if zpath.exists():
         zmanaged = ZCODE_MARKER in zpath.read_text(encoding="utf-8", errors="replace")
     print(f"ZCode workflow: {'managed' if zmanaged else ('external' if zpath.exists() else 'missing')} {zpath}")
+    apath = zcode_agent_path()
+    amanaged = False
+    if apath.exists():
+        amanaged = ZCODE_AGENT_MARKER in apath.read_text(encoding="utf-8", errors="replace")
+    print(f"ZCode agent: {'managed' if amanaged else ('external' if apath.exists() else 'missing')} {apath}")
 
 
 def main() -> int:
