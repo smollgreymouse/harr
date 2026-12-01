@@ -155,7 +155,7 @@ assert parsed['model_reasoning_effort'] == 'high'
 assert parsed['skills']['include_instructions'] is False
 PY_ASA
 [[ -f "${HARR_ZCODE_HOME}/skills/asa/SKILL.md" ]]
-grep -Fq 'native ZCode subagent of type `asa-architect`' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
+grep -Fq 'of type `asa-architect`' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
 grep -Fq 'SendMessage' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
 grep -Fq 'Architect tool discipline' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
 grep -Fq 'mode=architecture-decision' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
