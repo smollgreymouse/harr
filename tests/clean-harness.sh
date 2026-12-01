@@ -152,12 +152,14 @@ assert parsed['skills']['include_instructions'] is False
 PY_ASA
 [[ -f "${HARR_ZCODE_HOME}/skills/asa/SKILL.md" ]]
 grep -Fq 'Asa is the persistent saved workflow `asa`' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
-grep -Fq 'Architect reading and tool discipline' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
+grep -Fq 'Architect tool discipline' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
 grep -Fq 'mode=architecture-decision' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
+grep -Fq 'send `/workflow`' "${HARR_ZCODE_HOME}/skills/asa/SKILL.md"
 [[ -f "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts" ]]
-grep -Fq 'Session reading protocol' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
-grep -Fq 'Forbidden: shell or terminal tools' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
+grep -Fq 'compact verified evidence packet' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
+grep -Fq 'Forbidden: session reading of any kind' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
 grep -Fq 'dedicated architect context' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
+! grep -Fq 'ReadSession' "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts"
 grep -q 'ZCode orchestration economy: keep sequential implementation in the root chat' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -q 'Subagents never spawn/fork agents or invoke Asa themselves' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq '$asa' "${HARR_ZCODE_HOME}/AGENTS.md"

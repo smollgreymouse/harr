@@ -204,15 +204,20 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert zcode_workflow.exists()
     ztext = zcode_workflow.read_text(encoding="utf-8")
     assert ztext.startswith("/* zcode-workflow\n")
-    assert "name: asa" in ztext
-    assert "scope: global" in ztext
+    # Loader-valid metadata: the name comes from the filename, the scope from the location.
+    assert "name: asa" not in ztext
+    assert "scope: global" not in ztext
+    assert "whenToUse:" in ztext
     assert "root_session_id:" in ztext
     assert f'model("account:zai-start-plan/GLM-5.3-Flash")' in ztext
     assert "// harr-managed-agent-v1" in ztext
     assert "dedicated architect context" in ztext
-    assert "Session reading protocol" in ztext
-    assert "ReadSession(root_session_id, view=summary)" in ztext
-    assert "Forbidden: shell or terminal tools" in ztext
+    # The packet contract replaces the ReadSession protocol: workflow subagents
+    # cannot read sessions in current ZCode hosts, so nothing may promise it.
+    assert "ReadSession" not in ztext
+    assert "empty context" in ztext
+    assert "compact verified evidence packet" in ztext
+    assert "Forbidden: session reading of any kind" in ztext
     assert "do not go get it yourself" in ztext
     assert "do not choose it; return the exact escalation question" in ztext
     # The same sync installs the managed ZCode agent definition.
@@ -225,7 +230,8 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "thoughtLevel: high" in atext
     assert "tools: [Read]" in atext
     assert "<!-- harr-managed-agent-v1 -->" in atext
-    assert "Session reading protocol" in atext
+    assert "ReadSession" not in atext
+    assert "empty context" in atext
     # The xhigh effort maps to the max ZCode thought level.
     run("configure", "--effort", "xhigh")
     run("sync")
@@ -235,6 +241,22 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     run("configure", "--zcode-model", "account:bigmodel-individual-coding-plan/GLM-5.3")
     assert 'model("account:bigmodel-individual-coding-plan/GLM-5.3")' in zcode_workflow.read_text(encoding="utf-8")
     assert 'model: "account:bigmodel-individual-coding-plan/GLM-5.3"' in zcode_agent.read_text(encoding="utf-8")
+
+    # The ZCode skill variant is versioned in the repo and deployed per-host:
+    # agents.sh installs SKILL.zcode.md as the zcode host's SKILL.md.
+    stext = (ROOT / "common/skills/asa/SKILL.zcode.md").read_text(encoding="utf-8")
+    assert "harr-managed-skill-v1" in stext
+    assert "mode=architecture-decision" in stext
+    assert "compact verified evidence packet" in stext
+    assert "report that ZCode Asa orchestration requires it" in stext
+    assert "send `/workflow`" in stext
+    assert "User consent is required for material decisions" in stext
+    assert "ReadSession" not in stext
+    assert "SKILL.${agent}.md" in (ROOT / "common/shell/agents.sh").read_text(encoding="utf-8")
+    # The host gaps behind the interim packet contract are tracked as requirements.
+    ftext = (ROOT / "docs/zcode-host-feature-requests.md").read_text(encoding="utf-8")
+    assert "read-only session tools" in ftext
+    assert "persistence semantics for workflow subagents" in ftext
 
     # Non-Harr ZCode workflow remains fail-closed unless an owning caller forces takeover.
     zcode_workflow.write_text("// external\n", encoding="utf-8")

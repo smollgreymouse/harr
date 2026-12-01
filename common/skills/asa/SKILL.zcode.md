@@ -14,28 +14,23 @@ Every Asa invocation, automatic or explicit, must be evidence-ready first.
 
 1. For a root-owned scope, root gathers any missing repository, runtime, or contract facts under the normal Harr Workspace/tool-routing policy. If a newly created checkout/worktree is involved, it must be registered through the normal Harr Workspace flow before investigation. Root gathers facts, constraints, provenance, and exact material locators only: once a boundary is material, root must not invent, rank, compare, or choose architecture alternatives. If the user explicitly asked Asa herself to perform the deep analysis, root must not perform that deep analysis first.
 2. For a delegated scope, use the existing scope owner's compact evidence handoff. For a native subagent, ask the SAME subagent for narrowly missing facts. For a named Ein, use the handoff/evidence produced under the `$ein` contract and resume the SAME Ein after Asa decides. Root must not independently reread or duplicate investigation of delegated code. Asa does not inherit subagent or Ein private history.
-3. The workflow architect reads the root session history itself: root passes the session id, the request mode, the exact question, and fixed constraints — never a pre-curated evidence packet. Choosing what in the history matters is the architect's job, not the root's.
-4. Root still performs its own evidence preparation under the normal routing policy BEFORE invoking Asa (the history the architect reads must contain it), and the dispatch states the exact question and fixed constraints.
+3. The dispatch must be self-contained: root passes the request mode, the exact question with fixed constraints, the originating session id, and the compact verified evidence packet with exact material locators. Workflow-subagent contexts start empty on every run, and session tools are unavailable to them (tracked in `docs/zcode-host-feature-requests.md`); each follow-up re-supplies the context it relies on plus verified deltas — never a bare pointer.
+4. Root still performs its own evidence preparation under the normal routing policy BEFORE invoking Asa, so the packet the architect receives already contains the decisive facts.
 
 ## Persistent Asa lifecycle
 
-Asa is the persistent saved workflow `asa` for the whole root conversation.
+Asa is the persistent saved workflow `asa` for the whole root conversation. Persistence lives in the contract, not in the architect's context: the SAME workflow, the SAME request modes, and caller-carried continuity (re-supplied decisions and deltas) make her one interlocutor.
 
-This contract requires the ZCode workflow surface. If the CreateWorkflow tool is unavailable or the saved `asa` workflow is missing, report that ZCode Asa orchestration requires it and stop; do not answer the material architecture decision as root, and do not substitute another mechanism.
+This contract requires the ZCode workflow surface. If the CreateWorkflow tool is not exposed in this session, ask the user to send `/workflow` in the chat, wait for the workflow tools to appear, and only then retry the dispatch; report that pending state instead of failing silently. If the saved `asa` workflow is missing or the workflow surface never appears, report that ZCode Asa orchestration requires it and stop; do not answer the material architecture decision as root, and do not substitute another mechanism.
 
 - Invoke Asa only through the saved workflow: `CreateWorkflow` with `saved: { name: "asa", args: { mode, question, root_session_id } }`. The run executes in the background; its completion notification carries the decision. A request expecting an Asa answer is not complete until that notification arrives — never synthesize an Asa answer yourself.
-- `root_session_id` is THIS root chat's session id: the newest `~/.zcode/cli/rollout/model-io-sess_<id>.jsonl`. The workflow's architect reads the root session history itself — the whole chat, including the evidence preparation — so root passes a pointer, not a summary.
-- Every automatic decision, follow-up, and explicit user message goes to the SAME saved workflow with the same `root_session_id`; the architect re-reads the root history, which now also carries Asa's earlier answers (root relays them into the chat). Do not substitute other mechanisms per decision.
+- `root_session_id` is THIS root chat's session id: the newest `~/.zcode/cli/rollout/model-io-sess_<id>.jsonl`. It is carried as a context pointer only: current ZCode hosts do not expose session tools to workflow subagents, so the architect cannot read the session — the dispatch packet is her entire evidence base.
+- Every automatic decision, follow-up, and explicit user message goes to the SAME saved workflow with the same `root_session_id`; continuity is caller-carried: re-supply established decisions and the verified delta on every dispatch. Do not substitute other mechanisms per decision.
 - If the configured Asa model is unavailable (provider error), report that transport state instead of answering the material decision as root.
 
-## Architect reading and tool discipline
+## Architect tool discipline
 
-The workflow architect has the standard agent toolset, and the contract fences it deliberately. Root does not need to truncate or summarize the conversation for Asa — the architect reads economically on its own:
-
-- It orients from the session summary, then reads messages from the end backwards, page by page, and stops when the request's context is covered — the tail carries the current task and the evidence preparation.
-- It reads exactly one session: this root chat. No repository exploration, no shell, no gateway or MCP calls, no file edits, no spawning, no other sessions.
-- Missing essential evidence comes back as explicit open questions for the existing scope owner to gather — root must therefore complete its own evidence preparation under the normal routing policy BEFORE invoking Asa, so the history the architect reads contains it.
-- The decision report cites what the architect relied on and marks what it could not verify; anything it could not confirm arrives as `unconfirmed` rather than silently assumed.
+The workflow architect runs on a narrow tool surface: no session tools, no shell or terminal, no gateway or MCP calls, no file edits, no spawning. Her evidence base is the dispatch packet plus, in explicit-analysis mode, a narrow exact native Read of the material the caller explicitly supplied with a locator. The packet contract replaces session reading: the caller decides what is decisive and supplies it with exact locators — root does not dump raw history into the packet either. Missing essential evidence comes back as explicit open_questions for the existing scope owner to gather. The decision report cites what the architect relied on and marks what it could not verify; anything it could not confirm arrives as `unconfirmed` rather than silently assumed.
 
 ## Request mode
 
@@ -53,24 +48,28 @@ When an unresolved material architecture decision arises, root must not choose i
 
 1. Make the decision evidence-ready under the ownership rules above.
 2. Ask the exact question to resolve and state the fixed constraints. Include alternatives only when they were already supplied by the user, an accepted contract/design, or verified evidence; root must not manufacture or evaluate alternatives before Asa.
-3. Dispatch the request to the SAME persistent Asa using the lifecycle rules above with `mode=architecture-decision`. For root-owned scope, include only the necessary verified delta/anchors. For delegated scope, include the existing subagent/Ein compact evidence handoff.
+3. Dispatch the request to the SAME persistent Asa using the lifecycle rules above with `mode=architecture-decision`, carrying the verified evidence packet. For root-owned scope, include only the necessary verified delta/anchors. For delegated scope, include the existing subagent/Ein compact evidence handoff.
 4. Asa returns the chosen solution and rationale; rejected alternatives and why; invariants and risks the implementation owner must preserve; and explicit unresolved questions, if any.
 5. Return the decision to the existing implementation owner. The SAME owner continues the work.
+
+## Open questions loop
+
+Asa's `open_questions` are a work order for root, not a question to relay to the user: root gathers the exact missing facts itself (or routes them to the existing scope owner), then continues the SAME Asa with a follow-up dispatch that re-supplies the needed context plus the new verified delta — and notes the follow-up in the chat. User consent is required for material decisions, not for fact-gathering.
 
 ## Explicit user dialogue and analysis
 
 If the user addresses Asa directly, asks to ask/continue with Asa, or explicitly asks Asa herself to analyze selected code, an image, or other material, root is a transparent router after evidence preparation.
 
-Explicit invocation does not waive evidence preparation. Root, or the existing subagent for its owned scope, first gathers the relevant surrounding facts/constraints, identifies and locates the correct material, and distinguishes known facts from open questions. Evidence preparation may be a no-op when the needed facts are already durable in Asa's own persistent context and no newer root/subagent facts are relevant.
+Explicit invocation does not waive evidence preparation. Root, or the existing subagent for its owned scope, first gathers the relevant surrounding facts/constraints, identifies and locates the correct material, and distinguishes known facts from open questions. Evidence preparation may be a no-op when the needed facts are already carried in Asa's caller-side continuity (re-supplied established decisions) and no newer root/subagent facts are relevant.
 
 Preserve the user's intent and relevant wording. Send the user's question to the SAME Asa with `mode=user-dialogue` or `mode=explicit-analysis` as appropriate and any required verified delta; root must not answer for Asa or perform the requested deep analysis first. Relay Asa's answer faithfully to the user, adding root commentary only when needed to distinguish transport/status or implementation consequences from Asa's own answer.
 
-For caller-supplied material not already present in Asa's context, provide the material itself or an exact locator such as file/path/range or artifact reference. Asa may independently inspect and analyze that supplied material, including using an exact native read/view operation on a caller-supplied locator, but must not broaden the task into repository discovery or gather missing surrounding evidence herself. Discovery and evidence acquisition remain with the scope owner.
+For caller-supplied material not already carried in the dispatch continuity, provide the material itself or an exact locator such as file/path/range or artifact reference. Asa may independently inspect and analyze that supplied material, including using an exact native read/view operation on a caller-supplied locator, but must not broaden the task into repository discovery or gather missing surrounding evidence herself. Discovery and evidence acquisition remain with the scope owner.
 
 For explicit analysis, Asa returns the analysis the user requested. If the user also asked Asa to resolve an architecture question, it returns the normal decision/rationale/invariants output above. If the analysis instead discovers a new material architecture decision that the user did not ask Asa to resolve, Asa must not choose it: return the analysis plus the exact escalation question for the user. Root surfaces that question to the user; if the user asks to continue, continue the SAME Asa with the answered escalation.
 
 ## Missing evidence
 
-For a default architecture decision, if essential evidence is missing, the existing scope owner gathers only the exact missing facts (root for root-owned scope; SAME subagent or SAME Ein for delegated scope), then root continues the SAME Asa with the same request mode. For explicit user-directed analysis/dialogue, Asa may derive facts from material already supplied; if another source is required, request that exact missing fact/material and let the scope owner locate it before the same follow-up. Do not spawn a speculative replacement Asa.
+For a default architecture decision, if essential evidence is missing, the existing scope owner gathers only the exact missing facts (root for root-owned scope; SAME subagent or SAME Ein for delegated scope), then root continues the SAME Asa with the same request mode and a re-supplied packet. For explicit user-directed analysis/dialogue, Asa may derive facts from material already supplied; if another source is required, request that exact missing fact/material and let the scope owner locate it before the same follow-up. Do not spawn a speculative replacement Asa.
 
 Persistence means reuse Asa whenever she is the intended architectural interlocutor; it does not mean routing unrelated implementation review through her.

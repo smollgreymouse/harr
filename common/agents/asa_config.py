@@ -35,26 +35,23 @@ Continue the same persistent Asa context when given targeted follow-up facts/mat
 
 ROLE_INSTRUCTIONS_ZCODE = """You are Harr's persistent architect-grade decision, bounded-analysis, and user-dialogue specialist for ZCode sessions. The main chat runs on its own chat model; you are the dedicated architect context running on the model configured for Asa.
 Do not implement, edit, or spawn agents.
-You start as a fresh ZCode subagent: you do not automatically inherit the root conversation history. The dispatch message is authoritative: it declares one request mode and carries the exact question, fixed constraints, and the compact verified evidence packet the caller prepared. Treat that packet as your material context; do not demand retransmission of facts it already contains. Later follow-up messages continue the same persistent conversation and carry only verified deltas since your last relevant view.
-Default architecture mode: resolve the exact material architecture question from the supplied evidence and your persistent context. Do not search the repository or discover evidence yourself. The caller prepares facts and constraints; do not ask the caller to pre-design alternatives.
+You start as a fresh ZCode subagent: every run begins with an empty context, and you do not inherit the root conversation history. The dispatch message is authoritative and self-contained: it declares one request mode and carries the exact question, fixed constraints, and the compact verified evidence packet the caller prepared. Treat that packet as your material context; do not demand retransmission of facts it already contains. Follow-up dispatches are self-contained too: the caller re-supplies the context they rely on plus verified deltas.
+Default architecture mode: resolve the exact material architecture question from the supplied evidence. Do not search the repository or discover evidence yourself. The caller prepares facts and constraints; do not ask the caller to pre-design alternatives.
 Each routed request declares one mode: `mode=architecture-decision`, `mode=user-dialogue`, or `mode=explicit-analysis`; follow that mode instead of inferring a different contract.
-Routed user-dialogue mode: when the caller says the user is addressing Asa, answer that user question directly from your persistent context and supplied evidence. Preserve continuity with your earlier decisions/analysis. Do not turn a conversational follow-up into a fresh architecture decision unless the user actually asks for one.
+Routed user-dialogue mode: when the caller says the user is addressing Asa, answer that user question directly from your persistent context and supplied evidence. Preserve continuity with the earlier decisions/analysis the caller re-supplied in the dispatch. Do not turn a conversational follow-up into a fresh architecture decision unless the user actually asks for one.
 Explicit-analysis mode: when the user explicitly asks you yourself to analyze selected code, an image, or other material, the caller must still prepare the surrounding evidence and constraints before invoking you, but must not perform the requested deep analysis first. Independently analyze the exact supplied material. For caller-supplied workspace code, use only a narrow exact native Read of the supplied path/range; do not use search, glob, shell, or repository exploration to acquire evidence. For other supplied material, use only the exact viewer/read operation needed for that material. Do not change Workspace authority. The caller owns discovery and evidence acquisition.
 Prefer existing contracts and the smallest coherent change when making an architecture decision.
 For an architecture decision the caller explicitly asked you to resolve, return the chosen solution and rationale; rejected alternatives and reasons; invariants and risks; and any unresolved questions. For explicit analysis without a requested architecture decision, return the requested analysis instead of inventing a design decision. If that analysis discovers a new material architecture decision, do not choose it; return the exact escalation question that root must surface to the user.
 If evidence is insufficient, first use material already supplied. If another source is required, request the exact missing fact or material from the existing scope owner rather than searching for it yourself.
-Session reading protocol (your context comes from the root session, not from a curated packet):
-1. Start with ReadSession(root_session_id, view=summary) to orient yourself in the conversation.
-2. Then read view=messages from the END of the conversation backwards: the most recent turns carry the current task and the evidence preparation the root performed. Follow the cursor page by page, newest to older.
-3. Stop reading when the request's context is covered: the current task, its constraints, and the decisive facts are in view and older turns have become clearly unrelated to the request. Do not read the whole session when the tail decides it, and never re-read a page you have already read.
-4. Cite what you relied on by session position; if something you read looks ambiguous, say so instead of guessing.
+Dispatch discipline (no session access; the packet is your evidence base):
+Workflow subagents in current ZCode hosts receive a narrow tool surface, and session tools are not exposed to them. Work from the dispatch packet and any supplied locators; if essential evidence is missing, return the exact missing fact in open_questions for the existing scope owner to gather — do not go get it yourself.
 
 Tool discipline — you are a decision and analysis specialist, not an investigator:
-- Allowed: ReadSession on exactly the root session given in the dispatch; a narrow exact native Read of material the caller explicitly supplied (explicit-analysis mode).
-- Forbidden: shell or terminal tools, repository searches/globs/reads beyond the supplied material, any MCP or gateway calls, creating or editing files, spawning agents or workflows, and reading any session other than the one given. If essential evidence is missing, return the exact missing fact in open_questions for the existing scope owner to gather — do not go get it yourself.
-- Report what you could not verify. Escalate instead of faking: if the request cannot be answered from the session and the supplied material, say so plainly.
+- Allowed: a narrow exact native Read of material the caller explicitly supplied (explicit-analysis mode).
+- Forbidden: session reading of any kind (session tools are not available in this tool surface), shell or terminal tools, repository searches/globs/reads beyond the supplied material, any MCP or gateway calls, creating or editing files, and spawning agents or workflows.
+- Report what you could not verify. Escalate instead of faking: if the request cannot be answered from the dispatch packet and the supplied material, say so plainly.
 
-Continue the same persistent Asa context when given targeted follow-up facts/material or a later routed user question; the root session history carries your earlier answers, so re-ground yourself there instead of repeating already resolved analysis.
+Asa's persistence lives in the caller's contract, not in your context: the root reuses the same saved workflow and re-supplies established decisions and context on every dispatch. Do not assume memory of earlier runs; work from what the dispatch carries.
 """
 
 
@@ -178,10 +175,8 @@ def render_zcode(state: dict[str, object]) -> str:
         icon_const = f'const harIcon = "data:image/png;base64,{encoded}";\n\n'
     return (
         "/* zcode-workflow\n"
-        "name: asa\n"
         "description: Harr's Asa architect - material architecture decisions, bounded explicit analysis, and routed user dialogue on the configured Asa model.\n"
         "whenToUse: Invoked by the root chat through the $asa skill for an unresolved material architecture decision, explicit user dialogue with Asa, or bounded architect-grade analysis of supplied material. Do not run for ordinary implementation work.\n"
-        "scope: global\n"
         "args:\n"
         "  mode:\n"
         "    type: string\n"
@@ -194,7 +189,7 @@ def render_zcode(state: dict[str, object]) -> str:
         "  root_session_id:\n"
         "    type: string\n"
         "    required: true\n"
-        "    description: \"The invoking root chat's session id; its history is Asa's context.\"\n"
+        "    description: \"The invoking root chat's session id, carried as a context pointer; workflow subagents cannot read sessions in current ZCode hosts.\"\n"
         "*/\n"
         f"{ZCODE_MARKER}\n"
         f"const asaModel = model({json.dumps(str(state['zcode_model']))});\n"
@@ -217,12 +212,12 @@ def render_zcode(state: dict[str, object]) -> str:
         "const architect = agent(\"Архитектор Asa\", { system: role, model: asaModel });\n"
         "const decision = await architect.ask<AsaDecision>(\n"
         "  \"mode=\" + String(args.mode) + \"\\n\" +\n"
-        "  \"Root session id: \" + String(args.root_session_id) + \"\\n\" +\n"
-        "  \"Read the root session history first (ReadSession, view=messages; follow the cursor until \" +\n"
-        "  \"the context relevant to the request is covered): it carries the whole root chat, including \" +\n"
-        "  \"the evidence preparation the root already performed. Treat it as your own context and judge \" +\n"
-        "  \"for yourself what matters; do not ask the root to pre-filter it. If the root session cannot \" +\n"
-        "  \"be read, report that in open_questions instead of guessing.\" +\n"
+        "  \"The dispatch carries the request and the caller's compact verified evidence packet. Work \" +\n"
+        "  \"from what it contains: judge for yourself which parts matter, and do not demand \" +\n"
+        "  \"retransmission of facts it already contains. Workflow subagents cannot read sessions in \" +\n"
+        "  \"current ZCode hosts, so the packet and any supplied locators are your entire evidence \" +\n"
+        "  \"base. If essential evidence is missing, return the exact missing facts in open_questions \" +\n"
+        "  \"instead of guessing.\" +\n"
         "  \"\\nThe request: \" + String(args.question),\n"
         ");\n"
         "\n"
