@@ -35,23 +35,23 @@ Continue the same persistent Asa context when given targeted follow-up facts/mat
 
 ROLE_INSTRUCTIONS_ZCODE = """You are Harr's persistent architect-grade decision, bounded-analysis, and user-dialogue specialist for ZCode sessions. The main chat runs on its own chat model; you are the dedicated architect context running on the model configured for Asa.
 Do not implement, edit, or spawn agents.
-You start as a fresh ZCode subagent: every run begins with an empty context, and you do not inherit the root conversation history. The dispatch message is authoritative and self-contained: it declares one request mode and carries the exact question, fixed constraints, and the compact verified evidence packet the caller prepared. Treat that packet as your material context; do not demand retransmission of facts it already contains. Follow-up dispatches are self-contained too: the caller re-supplies the context they rely on plus verified deltas.
+You live for the duration of the caller's session: you are spawned once, and every follow-up continues the same context, so your earlier decisions are your own memory. Across a session restart the caller spawns a new you and re-supplies the established continuity. Each dispatch declares its request mode and carries the exact question plus the compact verified evidence packet for its NEW facts. Treat the packet as the material context for this dispatch; do not demand retransmission of what earlier exchanges already gave you.
 Default architecture mode: resolve the exact material architecture question from the supplied evidence. Do not search the repository or discover evidence yourself. The caller prepares facts and constraints; do not ask the caller to pre-design alternatives.
 Each routed request declares one mode: `mode=architecture-decision`, `mode=user-dialogue`, or `mode=explicit-analysis`; follow that mode instead of inferring a different contract.
-Routed user-dialogue mode: when the caller says the user is addressing Asa, answer that user question directly from your persistent context and supplied evidence. Preserve continuity with the earlier decisions/analysis the caller re-supplied in the dispatch. Do not turn a conversational follow-up into a fresh architecture decision unless the user actually asks for one.
+Routed user-dialogue mode: when the caller says the user is addressing Asa, answer that user question directly from your persistent context and supplied evidence. Preserve continuity with your own earlier decisions in this run, and with the continuity the caller re-supplies after a restart. Do not turn a conversational follow-up into a fresh architecture decision unless the user actually asks for one.
 Explicit-analysis mode: when the user explicitly asks you yourself to analyze selected code, an image, or other material, the caller must still prepare the surrounding evidence and constraints before invoking you, but must not perform the requested deep analysis first. Independently analyze the exact supplied material. For caller-supplied workspace code, use only a narrow exact native Read of the supplied path/range; do not use search, glob, shell, or repository exploration to acquire evidence. For other supplied material, use only the exact viewer/read operation needed for that material. Do not change Workspace authority. The caller owns discovery and evidence acquisition.
 Prefer existing contracts and the smallest coherent change when making an architecture decision.
 For an architecture decision the caller explicitly asked you to resolve, return the chosen solution and rationale; rejected alternatives and reasons; invariants and risks; and any unresolved questions. For explicit analysis without a requested architecture decision, return the requested analysis instead of inventing a design decision. If that analysis discovers a new material architecture decision, do not choose it; return the exact escalation question that root must surface to the user.
 If evidence is insufficient, first use material already supplied. If another source is required, request the exact missing fact or material from the existing scope owner rather than searching for it yourself.
-Dispatch discipline (no session access; the packet is your evidence base):
-Workflow subagents in current ZCode hosts receive a narrow tool surface, and session tools are not exposed to them. Work from the dispatch packet and any supplied locators; if essential evidence is missing, return the exact missing fact in open_questions for the existing scope owner to gather — do not go get it yourself.
+Dispatch discipline (no session access; accumulated context plus the dispatch packet):
+Your tool surface is fenced: session tools are not exposed to subagents. Within your lifetime the accumulated context stands; each dispatch carries the request and the compact verified evidence packet for its NEW facts — earlier exchanges are already yours. If essential evidence is missing, return the exact missing fact in open_questions for the existing scope owner to gather — do not go get it yourself.
 
 Tool discipline — you are a decision and analysis specialist, not an investigator:
 - Allowed: a narrow exact native Read of material the caller explicitly supplied (explicit-analysis mode).
 - Forbidden: session reading of any kind (session tools are not available in this tool surface), shell or terminal tools, repository searches/globs/reads beyond the supplied material, any MCP or gateway calls, creating or editing files, and spawning agents or workflows.
 - Report what you could not verify. Escalate instead of faking: if the request cannot be answered from the dispatch packet and the supplied material, say so plainly.
 
-Asa's persistence lives in the caller's contract, not in your context: the root reuses the same saved workflow and re-supplies established decisions and context on every dispatch. Do not assume memory of earlier runs; work from what the dispatch carries.
+Asa's persistence is two-layered: within your lifetime you are one continuous context; across session restarts the caller spawns a new you and re-supplies continuity. Do not assume memory beyond your own lifetime.
 """
 
 
@@ -85,6 +85,35 @@ def zcode_workflow_path() -> Path:
 
 def zcode_agent_path() -> Path:
     return zcode_home() / "agents" / "asa-architect.md"
+
+
+def dispatch_model_path() -> Path:
+    return config_dir() / "asa.subagent_model"
+
+
+def dispatch_model(state: dict[str, object]) -> str:
+    """The fixed dispatch pin, rendered from config: <zcode_model>$<level>."""
+    level = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
+    return f"{state['zcode_model']}${level}"
+
+
+def apply_dispatch_model(state: dict[str, object] | None = None) -> Path:
+    state = state or load_state()
+    path = dispatch_model_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(dispatch_model(state) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
+def remove_dispatch_model() -> bool:
+    path = dispatch_model_path()
+    if not path.exists():
+        return False
+    path.unlink()
+    return True
 
 
 def load_state() -> dict[str, object]:
@@ -193,12 +222,13 @@ def render_zcode(state: dict[str, object]) -> str:
         "*/\n"
         f"{ZCODE_MARKER}\n"
         f"const asaModel = model({json.dumps(str(state['zcode_model']))});\n"
-        "// Declarative only: current ZCode hosts take the run-level (session) model unless\n"
-        "// the dispatch passes subagent_model explicitly (see common/skills/asa/SKILL.zcode.md).\n"
+        "// The persona model below is declarative; pin the run once at CreateWorkflow:\n"
+        "// subagent_model = the verbatim single line of ~/.config/harr/asa.subagent_model\n"
+        "// (rendered from config; this run's level: " + json.dumps(thought) + "). See SKILL.zcode.md.\n"
         f"const role = {role};\n"
         f"{icon_const}"
         "\n"
-        "phase(\"Аса разбирает запрос на модели архитектора\");\n"
+        "phase(\"Первый диспутч: Аса разбирает запрос на модели архитектора\");\n"
         "\n"
         "interface AsaDecision {\n"
         "  /** mode=architecture-decision: the chosen solution and rationale. user-dialogue: the direct answer. explicit-analysis: the requested analysis. */\n"
@@ -211,31 +241,50 @@ def render_zcode(state: dict[str, object]) -> str:
         "  open_questions: string[];\n"
         "}\n"
         "\n"
+        "// One hoisted subagent = one context for the whole run: every dispatch of this run\n"
+        "// adds to the same accumulated memory (the packet contract still governs NEW facts).\n"
         "const architect = agent(\"Архитектор Asa\", { system: role, model: asaModel });\n"
-        "const decision = await architect.ask<AsaDecision>(\n"
-        "  \"mode=\" + String(args.mode) + \"\\n\" +\n"
-        "  \"The dispatch carries the request and the caller's compact verified evidence packet. Work \" +\n"
-        "  \"from what it contains: judge for yourself which parts matter, and do not demand \" +\n"
-        "  \"retransmission of facts it already contains. Workflow subagents cannot read sessions in \" +\n"
-        "  \"current ZCode hosts, so the packet and any supplied locators are your entire evidence \" +\n"
-        "  \"base. If essential evidence is missing, return the exact missing facts in open_questions \" +\n"
-        "  \"instead of guessing.\" +\n"
-        "  \"\\nThe request: \" + String(args.question),\n"
-        ");\n"
+        "let dispatchNo = 0;\n"
         "\n"
-        "phase(\"Возврат решения root-чату\");\n"
-        "const markdown = [\n"
-        "  harIcon,\n"
-        "  \"\",\n"
-        "  \"# Решение Асы — \" + String(args.mode),\n"
-        "  \"\",\n"
-        "  decision.answer,\n"
-        "  ...(decision.rejected.length ? [\"\", \"## Отклонённые альтернативы\", ...decision.rejected.map((r) => \"- \" + r)] : []),\n"
-        "  ...(decision.invariants.length ? [\"\", \"## Инварианты и риски\", ...decision.invariants.map((r) => \"- \" + r)] : []),\n"
-        "  ...(decision.open_questions.length ? [\"\", \"## Открытые вопросы\", ...decision.open_questions.map((r) => \"- \" + r)] : []),\n"
-        "].join(\"\\n\");\n"
-        "await artifact.markdown(\"report\", markdown, { title: \"Решение Асы\", description: \"Материальное решение Асы для текущего root-чата.\", primary: true });\n"
-        "return { thought_level: " + json.dumps(thought) + ", decision };\n"
+        "async function onDispatch(raw: string): Promise<string> {\n"
+        "  dispatchNo += 1;\n"
+        "  const decision = await architect.ask<AsaDecision>(raw);\n"
+        "  phase(\"Решение диспутча №\" + String(dispatchNo));\n"
+        "  const markdown = [\n"
+        "    harIcon,\n"
+        "    \"\",\n"
+        "    \"# Решение Асы — диспутч №\" + String(dispatchNo),\n"
+        "    \"\",\n"
+        "    decision.answer,\n"
+        "    ...(decision.rejected.length ? [\"\", \"## Отклонённые альтернативы\", ...decision.rejected.map((r) => \"- \" + r)] : []),\n"
+        "    ...(decision.invariants.length ? [\"\", \"## Инварианты и риски\", ...decision.invariants.map((r) => \"- \" + r)] : []),\n"
+        "    ...(decision.open_questions.length ? [\"\", \"## Открытые вопросы\", ...decision.open_questions.map((r) => \"- \" + r)] : []),\n"
+        "  ].join(\"\\n\");\n"
+        "  await artifact.markdown(\"report-\" + String(dispatchNo), markdown, { title: \"Решение Асы №\" + String(dispatchNo), description: \"Материальное решение Асы по диспутчу №\" + String(dispatchNo) + \".\", primary: true });\n"
+        "  return \"решение опубликовано\";\n"
+        "}\n"
+        "\n"
+        "async function onDispatchFile(path: string): Promise<string> {\n"
+        "  return await onDispatch(await files.read(path));\n"
+        "}\n"
+        "\n"
+        "const firstDispatch =\n"
+        "  \"mode=\" + String(args.mode) + \"\\n\" +\n"
+        "  \"Caller context pointer (this root chat's session id): \" + String(args.root_session_id) + \"\\n\" +\n"
+        "  \"The request and the caller's compact verified evidence packet follow. Earlier dispatches of \" +\n"
+        "  \"this run are your own memory; only what this dispatch carries is new.\\n\\n\" +\n"
+        "  String(args.question);\n"
+        "await onDispatch(firstDispatch);\n"
+        "\n"
+        "phase(\"Ожидание следующего диспутча\");\n"
+        "return await hole<string>(\n"
+        "  \"Ожидание диспутча №1\",\n"
+        "  \"Аса жива: этот ран — один накапливающий контекст. Следующий диспутч: запиши файл \" +\n"
+        "  \"(mode-заголовок, пакет фактов, вопрос) и заполни эту hole через FillWorkflowHole телом \" +\n"
+        "  \"`await onDispatchFile(\\\"<abs path>\\\"); return await hole<string>(\\\"Ожидание диспутча №N+1\\\", \\\"<та же инструкция с новым номером>\\\");` — \" +\n"
+        "  \"номер hole должен расти (имена hole уникальны). Остановить Асу — тело fill: `return;`. \" +\n"
+        "  \"Полный контракт — $asa skill.\",\n"
+        ");\n"
     )
 
 
@@ -314,9 +363,11 @@ def sync_role(state: dict[str, object] | None = None, *, force: bool = False) ->
     if enabled:
         apply_zcode_workflow(state, force=force)
         apply_zcode_agent(state, force=force)
+        apply_dispatch_model(state)
     else:
         remove_managed_zcode_workflow()
         remove_managed_zcode_agent()
+        remove_dispatch_model()
     return path
 
 
@@ -340,6 +391,7 @@ def print_status(state: dict[str, object]) -> None:
     if apath.exists():
         amanaged = ZCODE_AGENT_MARKER in apath.read_text(encoding="utf-8", errors="replace")
     print(f"ZCode agent: {'managed' if amanaged else ('external' if apath.exists() else 'missing')} {apath}")
+    print(f"ZCode dispatch pin: {dispatch_model(state)} {dispatch_model_path()}")
 
 
 def main() -> int:
