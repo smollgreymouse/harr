@@ -87,6 +87,35 @@ def zcode_agent_path() -> Path:
     return zcode_home() / "agents" / "asa-architect.md"
 
 
+def dispatch_model_path() -> Path:
+    return config_dir() / "asa.subagent_model"
+
+
+def dispatch_model(state: dict[str, object]) -> str:
+    """The fixed dispatch pin, rendered from config: <zcode_model>$<level>."""
+    level = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
+    return f"{state['zcode_model']}${level}"
+
+
+def apply_dispatch_model(state: dict[str, object] | None = None) -> Path:
+    state = state or load_state()
+    path = dispatch_model_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(dispatch_model(state) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
+def remove_dispatch_model() -> bool:
+    path = dispatch_model_path()
+    if not path.exists():
+        return False
+    path.unlink()
+    return True
+
+
 def load_state() -> dict[str, object]:
     path = state_path()
     if not path.exists():
@@ -194,7 +223,8 @@ def render_zcode(state: dict[str, object]) -> str:
         f"{ZCODE_MARKER}\n"
         f"const asaModel = model({json.dumps(str(state['zcode_model']))});\n"
         "// The persona model below is declarative; pin the run once at CreateWorkflow:\n"
-        "// subagent_model = \"<zcode_model>$<level>\" (this run's level: " + json.dumps(thought) + "). See SKILL.zcode.md.\n"
+        "// subagent_model = the verbatim single line of ~/.config/harr/asa.subagent_model\n"
+        "// (rendered from config; this run's level: " + json.dumps(thought) + "). See SKILL.zcode.md.\n"
         f"const role = {role};\n"
         f"{icon_const}"
         "\n"
@@ -333,9 +363,11 @@ def sync_role(state: dict[str, object] | None = None, *, force: bool = False) ->
     if enabled:
         apply_zcode_workflow(state, force=force)
         apply_zcode_agent(state, force=force)
+        apply_dispatch_model(state)
     else:
         remove_managed_zcode_workflow()
         remove_managed_zcode_agent()
+        remove_dispatch_model()
     return path
 
 
@@ -359,6 +391,7 @@ def print_status(state: dict[str, object]) -> None:
     if apath.exists():
         amanaged = ZCODE_AGENT_MARKER in apath.read_text(encoding="utf-8", errors="replace")
     print(f"ZCode agent: {'managed' if amanaged else ('external' if apath.exists() else 'missing')} {apath}")
+    print(f"ZCode dispatch pin: {dispatch_model(state)} {dispatch_model_path()}")
 
 
 def main() -> int:

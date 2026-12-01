@@ -220,10 +220,11 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "Forbidden: session reading of any kind" in ztext
     assert "do not go get it yourself" in ztext
     assert "do not choose it; return the exact escalation question" in ztext
-    # The persona model is declarative: the render must tell the caller to pin the
-    # run's model once at creation, and the daemon shape must be present.
+    # The persona model is declarative: the render must point at the fixed config
+    # artifact, and the daemon shape must be present.
     assert "subagent_model" in ztext
     assert "pin the run once at CreateWorkflow" in ztext
+    assert "asa.subagent_model" in ztext
     assert "hole<string>" in ztext
     assert "onDispatchFile" in ztext
     assert "FillWorkflowHole" in ztext
@@ -244,10 +245,14 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     run("sync")
     assert '"max"' in zcode_workflow.read_text(encoding="utf-8")
     assert "thoughtLevel: max" in zcode_agent.read_text(encoding="utf-8")
+    # The fixed dispatch pin is a rendered config artifact: one verbatim line.
+    pin = tmp / "config/asa.subagent_model"
+    assert pin.read_text(encoding="utf-8") == "account:zai-start-plan/GLM-5.3-Flash$max\n"
     # The ZCode model can be configured independently while disabled or enabled.
     run("configure", "--zcode-model", "account:bigmodel-individual-coding-plan/GLM-5.3")
     assert 'model("account:bigmodel-individual-coding-plan/GLM-5.3")' in zcode_workflow.read_text(encoding="utf-8")
     assert 'model: "account:bigmodel-individual-coding-plan/GLM-5.3"' in zcode_agent.read_text(encoding="utf-8")
+    assert pin.read_text(encoding="utf-8") == "account:bigmodel-individual-coding-plan/GLM-5.3$max\n"
 
     # The ZCode skill variant is versioned in the repo and deployed per-host:
     # agents.sh installs SKILL.zcode.md as the zcode host's SKILL.md.
@@ -263,10 +268,14 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     # dwf script and falls back to the run-level (session) model without it.
     assert "MUST pin the model" in stext
     assert "subagent_model" in stext
-    assert "Never dispatch on the default" in stext
+    assert "never dispatch on the default" in stext
     assert "FillWorkflowHole" in stext
     assert "ONE live workflow run" in stext
     assert "session-bound" in stext
+    # The pin comes from the fixed config artifact, never composed by hand.
+    assert "asa.subagent_model" in stext
+    assert "verbatim" in stext
+    assert "fixed config artifact" in stext
     assert "SKILL.${agent}.md" in (ROOT / "common/shell/agents.sh").read_text(encoding="utf-8")
     # The host gaps behind the interim packet contract are tracked as requirements.
     ftext = (ROOT / "docs/zcode-host-feature-requests.md").read_text(encoding="utf-8")
