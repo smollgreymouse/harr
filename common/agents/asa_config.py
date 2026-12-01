@@ -193,6 +193,8 @@ def render_zcode(state: dict[str, object]) -> str:
         "*/\n"
         f"{ZCODE_MARKER}\n"
         f"const asaModel = model({json.dumps(str(state['zcode_model']))});\n"
+        "// Declarative only: current ZCode hosts take the run-level (session) model unless\n"
+        "// the dispatch passes subagent_model explicitly (see common/skills/asa/SKILL.zcode.md).\n"
         f"const role = {role};\n"
         f"{icon_const}"
         "\n"

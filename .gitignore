@@ -5,3 +5,6 @@
 tools/codex-scheduler/build/
 tools/codex-scheduler/build-*/
 tools/codex-scheduler/dist/
+
+# Python bytecode artifacts
+__pycache__/

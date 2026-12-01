@@ -220,6 +220,10 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "Forbidden: session reading of any kind" in ztext
     assert "do not go get it yourself" in ztext
     assert "do not choose it; return the exact escalation question" in ztext
+    # The persona model is declarative: the render must warn that only an explicit
+    # subagent_model at dispatch time reaches the runtime.
+    assert "subagent_model" in ztext
+    assert "run-level (session) model" in ztext
     # The same sync installs the managed ZCode agent definition.
     zcode_agent = tmp / "zcode/agents/asa-architect.md"
     assert zcode_agent.exists()
@@ -252,11 +256,17 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "send `/workflow`" in stext
     assert "User consent is required for material decisions" in stext
     assert "ReadSession" not in stext
+    # Every dispatch must pin the model: the host ignores the persona model in the
+    # dwf script and falls back to the run-level (session) model without it.
+    assert "MUST pin the model" in stext
+    assert "subagent_model" in stext
+    assert "Never dispatch on the default" in stext
     assert "SKILL.${agent}.md" in (ROOT / "common/shell/agents.sh").read_text(encoding="utf-8")
     # The host gaps behind the interim packet contract are tracked as requirements.
     ftext = (ROOT / "docs/zcode-host-feature-requests.md").read_text(encoding="utf-8")
     assert "read-only session tools" in ftext
     assert "persistence semantics for workflow subagents" in ftext
+    assert "persona model" in ftext
 
     # Non-Harr ZCode workflow remains fail-closed unless an owning caller forces takeover.
     zcode_workflow.write_text("// external\n", encoding="utf-8")
