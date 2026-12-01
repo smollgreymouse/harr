@@ -220,10 +220,13 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "Forbidden: session reading of any kind" in ztext
     assert "do not go get it yourself" in ztext
     assert "do not choose it; return the exact escalation question" in ztext
-    # The persona model is declarative: the render must warn that only an explicit
-    # subagent_model at dispatch time reaches the runtime.
+    # The persona model is declarative: the render must tell the caller to pin the
+    # run's model once at creation, and the daemon shape must be present.
     assert "subagent_model" in ztext
-    assert "run-level (session) model" in ztext
+    assert "pin the run once at CreateWorkflow" in ztext
+    assert "hole<string>" in ztext
+    assert "onDispatchFile" in ztext
+    assert "FillWorkflowHole" in ztext
     # The same sync installs the managed ZCode agent definition.
     zcode_agent = tmp / "zcode/agents/asa-architect.md"
     assert zcode_agent.exists()
@@ -261,6 +264,9 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "MUST pin the model" in stext
     assert "subagent_model" in stext
     assert "Never dispatch on the default" in stext
+    assert "FillWorkflowHole" in stext
+    assert "ONE live workflow run" in stext
+    assert "session-bound" in stext
     assert "SKILL.${agent}.md" in (ROOT / "common/shell/agents.sh").read_text(encoding="utf-8")
     # The host gaps behind the interim packet contract are tracked as requirements.
     ftext = (ROOT / "docs/zcode-host-feature-requests.md").read_text(encoding="utf-8")

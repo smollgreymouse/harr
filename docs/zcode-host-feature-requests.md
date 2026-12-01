@@ -48,7 +48,7 @@ description/whenToUse/args header, or a dedicated key). Until then, callers must
 
 ## Interim status
 
-Until FR-1/FR-2/FR-3 ship, `common/skills/asa/SKILL.zcode.md` and the rendered
+The daemon shape already achieves within-run persistence without host changes: the saved workflow parks in a tail hole (`hole<string>`), each dispatch is a `FillWorkflowHole` body that feeds the same hoisted subagent, and the run's model is pinned once at creation via `subagent_model`. FR-2 remains relevant for cross-session persistence (runs are session-bound: a new session cannot fill another session's run). Until FR-1/FR-2/FR-3 ship, `common/skills/asa/SKILL.zcode.md` and the rendered
 `asa.dwf.ts` role text use the self-contained packet contract; they must not promise
 session reading or cross-run memory, and every dispatch pins `subagent_model` explicitly.
 Live verification after reinstalling the workflow: the ZCode host's saved-workflow
