@@ -35,10 +35,22 @@ Request: an optional persistence mode for saved-workflow subagents, e.g.:
 so a workflow can keep one persistent architect across dispatches instead of re-priming an
 empty context on every run.
 
+## FR-3: honor the script persona model (or a per-workflow default model)
+
+The `model("...")` persona declaration inside a dwf script is declarative only: at run
+time the host takes the run-level model, whose default is the session model, so the
+configured Asa model never reaches the architect.
+
+Request: either apply the script persona model to the workflow's subagents at run time,
+or support a per-workflow default model in saved-workflow metadata (the
+description/whenToUse/args header, or a dedicated key). Until then, callers must pass
+`subagent_model` explicitly on every dispatch — harr's ZCode skill mandates it.
+
 ## Interim status
 
-Until FR-1/FR-2 ship, `common/skills/asa/SKILL.zcode.md` and the rendered `asa.dwf.ts`
-role text use the self-contained packet contract; they must not promise session reading or
-cross-run memory. Live verification after reinstalling the workflow: the ZCode host's
-saved-workflow listing must show `asa`, and a dispatch must complete without
-session-access refusals in `open_questions`.
+Until FR-1/FR-2/FR-3 ship, `common/skills/asa/SKILL.zcode.md` and the rendered
+`asa.dwf.ts` role text use the self-contained packet contract; they must not promise
+session reading or cross-run memory, and every dispatch pins `subagent_model` explicitly.
+Live verification after reinstalling the workflow: the ZCode host's saved-workflow
+listing must show `asa`, a dispatch must complete without session-access refusals in
+`open_questions`, and the run's model report must match the pinned `subagent_model`.

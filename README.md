@@ -65,10 +65,12 @@ harr agents asa configure --model gpt-6.2-sol --effort xhigh
 
 On ZCode the same switch installs the `$asa` skill (a ZCode-specific contract
 variant) and the persistent saved workflow
-`~/.zcode/workflows/asa.dwf.ts`, whose architect runs on the configured Asa
-model and reads the root chat history itself (root passes a pointer, never a
-curated packet). The ZCode model defaults to the chat plan's model and is
-configured separately:
+`~/.zcode/workflows/asa.dwf.ts`. Workflow subagents start with an empty
+context, have no session tools, and run on the model the dispatch pins via
+`subagent_model` (the persona model in the script is declarative): root passes
+the compact verified evidence packet and pins the configured Asa model
+explicitly on every dispatch. The ZCode model defaults to the chat plan's
+model and is configured separately:
 
 ```bash
 harr agents asa configure --zcode-model account:<plan>/GLM-5.3
