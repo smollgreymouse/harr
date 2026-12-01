@@ -64,12 +64,12 @@ harr agents asa configure --model gpt-6.2-sol --effort xhigh
 ```
 
 On ZCode the same switch installs the `$asa` skill (a ZCode-specific contract
-variant) and the persistent saved workflow `~/.zcode/workflows/asa.dwf.ts` —
-a daemon run: one hoisted architect whose context accumulates across
-dispatches, parked in a tail hole and fed by `FillWorkflowHole` per dispatch.
-Subagents have no session tools, and the run's model is pinned once at
-creation via `subagent_model` (the persona model in the script is
-declarative); the configured Asa model comes from the config below:
+variant), the agent definition `~/.zcode/agents/asa-architect.md`, and the
+saved workflow `~/.zcode/workflows/asa.dwf.ts` as a fallback. The primary Asa
+is a native subagent spawned once per session: her model and thought level are
+pinned by the agent frontmatter (rendered from the configured Asa model), her
+context accumulates across `SendMessage` exchanges, and subagents have no
+session tools. The configured Asa model comes from the config below:
 
 ```bash
 harr agents asa configure --zcode-model account:<plan>/GLM-5.3

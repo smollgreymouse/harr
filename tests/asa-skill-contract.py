@@ -215,7 +215,7 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     # The packet contract replaces the ReadSession protocol: workflow subagents
     # cannot read sessions in current ZCode hosts, so nothing may promise it.
     assert "ReadSession" not in ztext
-    assert "empty context" in ztext
+    assert "continues the same context" in ztext
     assert "compact verified evidence packet" in ztext
     assert "Forbidden: session reading of any kind" in ztext
     assert "do not go get it yourself" in ztext
@@ -239,7 +239,7 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "tools: [Read]" in atext
     assert "<!-- harr-managed-agent-v1 -->" in atext
     assert "ReadSession" not in atext
-    assert "empty context" in atext
+    assert "continues the same context" in atext
     # The xhigh effort maps to the max ZCode thought level.
     run("configure", "--effort", "xhigh")
     run("sync")
@@ -270,8 +270,11 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "subagent_model" in stext
     assert "never dispatch on the default" in stext
     assert "FillWorkflowHole" in stext
-    assert "ONE live workflow run" in stext
     assert "session-bound" in stext
+    # The primary path is the native subagent: spawn once, continue via SendMessage.
+    assert "SendMessage" in stext
+    assert "spawned ONCE per session" in stext
+    assert "frontmatter" in stext
     # The pin comes from the fixed config artifact, never composed by hand.
     assert "asa.subagent_model" in stext
     assert "verbatim" in stext
