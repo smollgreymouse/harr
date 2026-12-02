@@ -443,7 +443,9 @@ PY
 
 # ZCode policy: native-first investigation, minimal MCP surface, no direct workspace MCP.
 grep -q "Investigation reads/searches/globs use native host tools" "${HARR_ZCODE_HOME}/AGENTS.md"
-grep -q 'Shell work goes through mcp__lean-ctx__ctx_shell' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'Use native Bash only for the Harr Workspace authority commands' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'Run all other shell and CLI commands through mcp__lean-ctx__ctx_shell.' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'If ctx_shell is unavailable or rejects a command, report the blocker and do not retry that command through native Bash.' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -q 'FIRST investigation call MUST be `mcp__lean-ctx__ctx_tools`' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'harr workspace sync <new checkout absolute path>' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'ZCode has no direct `harr-workspace` MCP' "${HARR_ZCODE_HOME}/AGENTS.md"
