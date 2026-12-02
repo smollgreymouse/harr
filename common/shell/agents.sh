@@ -289,7 +289,7 @@ cmd_agents_apply() {
   if grep -q '"ein_instance"' "$HARR_MCP_EFFECTIVE" 2>/dev/null; then einherjar_enabled=1; fi
   while IFS= read -r agent; do
     install_agent_policy "$agent"
-    for skill in lean-ctx harr; do install_one_skill "$agent" "$skill"; done
+    for skill in lean-ctx mun harr; do install_one_skill "$agent" "$skill"; done
     root="$(agent_skill_root "$agent")"
     if [[ "${HARR_PLATFORM:-linux}" == linux ]]; then
       install_one_skill "$agent" harr-workspace
