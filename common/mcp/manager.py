@@ -575,6 +575,49 @@ def find_workspace_store_by_checkout(real: str | Path, primary: Path) -> Path | 
     return matches[0] if matches else None
 
 
+def workspace_primary_mismatch_error(state: dict, primary: Path) -> str:
+    """Explain a primary binding failure without weakening fail-closed checks.
+
+    The literal "primary mismatch" substring is asserted by
+    tests/workspace-cli.sh (recreated checkout must not inherit authority).
+    """
+    configured = state.get("primary")
+    if configured != str(primary):
+        return (
+            f"Harr Workspace store primary mismatch: store primary is {configured}, "
+            f"checkout is {primary}. Authority is not inherited automatically; "
+            f"remove this store registration and sync the checkout instead."
+        )
+    binding = workspace_primary_binding(state)
+    stored_git_dir = binding.get("git_dir") if isinstance(binding, dict) else None
+    current_git_dir = git_checkout_admin_dir(primary)
+    if (
+        isinstance(stored_git_dir, str)
+        and current_git_dir is not None
+        and Path(stored_git_dir).resolve(strict=False) != current_git_dir
+    ):
+        return (
+            f"Harr Workspace store primary mismatch: git admin dir changed for {primary} "
+            f"(store: {stored_git_dir}, checkout: {current_git_dir}). Authority is not "
+            f"inherited automatically. If this replacement is intended, remove and "
+            f"re-sync: harr workspace remove {primary} && harr workspace sync {primary}"
+        )
+    stored_generation = binding.get("checkout_generation") if isinstance(binding, dict) else None
+    current_generation = git_admin_generation(current_git_dir) if current_git_dir is not None else None
+    if (
+        isinstance(stored_generation, str)
+        and current_generation is not None
+        and stored_generation != current_generation
+    ):
+        return (
+            f"Harr Workspace store primary mismatch: the checkout at {primary} was "
+            f"re-created (stored generation {stored_generation}, current "
+            f"{current_generation}). Authority is not inherited automatically. If this "
+            f"re-clone is intended, run: harr workspace rebind {primary}"
+        )
+    return f"Harr Workspace store primary mismatch: expected {primary}, got {configured}"
+
+
 def ensure_workspace_store(real: str | Path, primary: Path) -> Path:
     primary = primary.expanduser().resolve()
     store = workspace_store_path(primary)
@@ -600,7 +643,7 @@ def ensure_workspace_store(real: str | Path, primary: Path) -> Path:
     except json.JSONDecodeError as exc:
         raise SystemExit(f"invalid Harr Workspace store output: {exc}") from exc
     if not workspace_state_matches_primary(state, primary):
-        raise SystemExit(f"Harr Workspace store primary mismatch: expected {primary}, got {state.get('primary')}")
+        raise SystemExit(workspace_primary_mismatch_error(state, primary))
     return store
 
 
@@ -1856,7 +1899,42 @@ def workspace_command(args: argparse.Namespace) -> None:
         return
 
     primary = workspace_root(Path(args.project).expanduser() if args.project else None)
-    store = ensure_workspace_store(real, primary)
+    if args.action == "rebind":
+        # Explicit user-declared repair of a stale primary checkout binding.
+        # Must NOT pass through ensure_workspace_store(): its binding-match gate
+        # is exactly the failure this verb repairs. Store resolution is by the
+        # deterministic primary-path store name; identity guards live in the
+        # Rust `workspace-admin rebind` verb.
+        if len(args.paths) != 1:
+            raise SystemExit("workspace rebind requires exactly one path")
+        target = Path(args.paths[0]).expanduser()
+        target = target if target.is_absolute() else Path.cwd() / target
+        target = target.resolve(strict=False)
+        if target != primary:
+            raise SystemExit(
+                "workspace rebind repairs the primary root of the current workspace; "
+                f"pass the primary root ({primary}) or run from its checkout"
+            )
+        store = workspace_store_path(primary)
+        if not store.exists():
+            raise SystemExit(
+                f"No Harr Workspace store for {primary}; run: harr workspace sync {primary}"
+            )
+        result = workspace_admin(real, "rebind", str(store), str(primary))
+        if result.returncode != 0:
+            raise SystemExit(result.stderr.strip() or result.stdout.strip() or "workspace rebind failed")
+        outcome = json.loads(result.stdout)
+        print(json.dumps({"store": str(store), **outcome}, ensure_ascii=False, indent=2))
+        return
+    if args.action == "remove":
+        # Removal only ever drops authority, so it must stay reachable from a
+        # store whose primary binding is stale — that state is exactly when the
+        # documented remove+sync fallback is needed.
+        store = workspace_store_path(primary)
+        if not store.exists():
+            raise SystemExit(f"No Harr Workspace store for {primary}")
+    else:
+        store = ensure_workspace_store(real, primary)
     state = read_workspace_state(real, store)
     if args.action == "show":
         payload = {"store": str(store), **state}
@@ -2496,7 +2574,7 @@ def main() -> None:
     p_profile.add_argument("--bind-project", action="append", default=[], help="project path allowed to use this profile (repeatable; default: cwd)")
 
     p_workspace = sub.add_parser("workspace")
-    p_workspace.add_argument("action", choices=["show", "list", "add", "remove", "sync", "prune", "owner"])
+    p_workspace.add_argument("action", choices=["show", "list", "add", "remove", "sync", "rebind", "prune", "owner"])
     p_workspace.add_argument("paths", nargs="*")
     p_workspace.add_argument("--real", required=True)
     p_workspace.add_argument("--project")

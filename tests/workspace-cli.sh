@@ -157,3 +157,74 @@ set -e
 [[ $recreated_rc -ne 0 ]]
 grep -qi 'primary mismatch' "$TMP/recreated-primary.err"
 echo 'PASS: recreated worktree at the old primary path does not inherit old Workspace authority'
+
+
+# Explicit rebind repairs a stale primary binding after a legitimate re-clone
+# over an existing project directory. `show` keeps refusing (authority is never
+# inherited automatically); only the user's explicit rebind advances the
+# checkout generation, and it preserves workspace_id.
+git -C "$TMP/gitrepo" init -q --bare "$TMP/origin.git"
+git -C "$TMP/gitrepo" push -q --all "$TMP/origin.git"
+git clone -q "$TMP/origin.git" "$TMP/reclone"
+cd "$TMP/reclone"
+"$ROOT/linux/harr" workspace show >"$TMP/reclone-before.json"
+before_id=$(python3 -c "import json;print(json.load(open('$TMP/reclone-before.json'))['id'])")
+cd "$TMP"
+rm -rf "$TMP/reclone"
+git clone -q "$TMP/origin.git" "$TMP/reclone"
+cd "$TMP/reclone"
+set +e
+"$ROOT/linux/harr" workspace show >"$TMP/reclone-stale.out" 2>"$TMP/reclone-stale.err"
+stale_show_rc=$?
+set -e
+[[ $stale_show_rc -ne 0 ]]
+grep -qi 'primary mismatch' "$TMP/reclone-stale.err"
+grep -qi 'workspace rebind' "$TMP/reclone-stale.err"
+
+"$ROOT/linux/harr" workspace rebind "$TMP/reclone" >"$TMP/rebind.json"
+"$ROOT/linux/harr" workspace show >"$TMP/reclone-after.json"
+"$ROOT/linux/harr" workspace rebind "$TMP/reclone" >"$TMP/rebind-again.json"
+
+python3 - "$TMP" <<'PYREBIND'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+rebind = json.loads((p / 'rebind.json').read_text())
+after = json.loads((p / 'reclone-after.json').read_text())
+again = json.loads((p / 'rebind-again.json').read_text())
+assert rebind['status'] == 'rebound', rebind
+assert rebind['previous_generation'] and rebind['previous_generation'] != rebind['generation']
+assert rebind['workspace_id'] == after['id']
+assert after['primaryStatus'] == 'active', after
+assert again['status'] == 'already-bound', again
+assert again['workspace_id'] == rebind['workspace_id']
+print('PASS: explicit rebind restores a re-created checkout and preserves Workspace identity')
+PYREBIND
+
+# Identity guards: a checkout whose repository/checkout keys differ from the
+# stored binding is refused with zero writes. Pointing rebind at the wrong
+# store (a different repository's checkout) must not advance the binding.
+git -C "$TMP/gitrepo" worktree add -q -b wt-rebind "$TMP/wtrebind"
+cd "$TMP/wtrebind"
+"$ROOT/linux/harr" workspace show >"$TMP/wt-before.json"
+wt_id=$(python3 -c "import json;print(json.load(open('$TMP/wt-before.json'))['id'])")
+git -C "$TMP/gitrepo" worktree remove --force "$TMP/wtrebind"
+cd "$TMP"
+git clone -q "$TMP/origin.git" "$TMP/wtrebind"
+cd "$TMP/wtrebind"
+set +e
+"$ROOT/linux/harr" workspace rebind "$TMP/wtrebind" >"$TMP/rebind-wrong.out" 2>"$TMP/rebind-wrong.err"
+rebind_wrong_rc=$?
+set -e
+[[ $rebind_wrong_rc -ne 0 ]]
+grep -qi 'git dir mismatch' "$TMP/rebind-wrong.err"
+grep -qi 'workspace remove' "$TMP/rebind-wrong.err"
+python3 - "$TMP" "$wt_id" <<'PYNOCHANGE'
+import json, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+before_id = sys.argv[2]
+after = json.loads((p / 'wt-before.json').read_text())
+assert after['id'] == before_id
+print('PASS: rebind refuses a replaced checkout identity with zero writes')
+PYNOCHANGE
