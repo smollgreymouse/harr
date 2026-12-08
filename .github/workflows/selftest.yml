@@ -87,6 +87,28 @@ jobs:
       - name: Clean takeover and rollback
         run: bash tests/clean-harness.sh
 
+  linux-workspace-cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # The Workspace CLI contract needs the real LeanCTX dev binary; it drives
+      # `harr workspace` against it end to end (including checkout rebind).
+      # TODO: pin back to main once smollgreymouse/lean-ctx#21 merges.
+      - uses: actions/checkout@v4
+        with:
+          repository: smollgreymouse/lean-ctx
+          ref: feat/workspace-rebind
+          path: lean-ctx
+      - name: Build LeanCTX dev binary
+        run: cargo build --locked --manifest-path lean-ctx/rust/Cargo.toml
+        env:
+          LEAN_CTX_EMBEDDINGS_AUTO_DOWNLOAD: "0"
+      - name: Workspace CLI contract
+        run: bash tests/workspace-cli.sh
+        env:
+          LEANCTX_TEST_BIN: ${{ github.workspace }}/lean-ctx/rust/target/debug/lean-ctx
+          LEAN_CTX_EMBEDDINGS_AUTO_DOWNLOAD: "0"
+
   macos-selftest:
     runs-on: macos-latest
     steps:

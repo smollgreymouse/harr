@@ -113,13 +113,15 @@ p=Path(sys.argv[1])
 show=json.loads((p/'git-show.json').read_text())
 sync=json.loads((p/'git-sync.json').read_text())
 assert show['revision']==1 and show['additional']==[]
-assert sync['revision']==1 and sync['additional']==[]
-assert sync['sync']['added']==[]
-assert sync['sync']['skipped']==[{
-    'path':str((p/'git-linked').resolve()),
-    'reason':'same-repository-worktree',
-}]
-print('PASS: sibling Git worktree is topology, not additional Workspace authority')
+# lean-ctx main accepts a sibling Git worktree as a real additional root
+# (repository key shared, per-worktree checkout binding recorded).
+assert sync['revision']==2
+assert sync['sync']['added']==[str((p/'git-linked').resolve())]
+assert sync['sync']['skipped']==[]
+assert str((p/'git-linked').resolve()) in sync['additional']
+linked_status=next(s for s in sync['additional_statuses'] if s['configured']==str((p/'git-linked').resolve()))
+assert linked_status['state']=='active'
+print('PASS: sibling Git worktree registers as an additional root with its own checkout binding')
 PY3
 
 
