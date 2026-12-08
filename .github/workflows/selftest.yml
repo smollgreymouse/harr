@@ -87,27 +87,23 @@ jobs:
       - name: Clean takeover and rollback
         run: bash tests/clean-harness.sh
 
-  linux-workspace-cli:
+  linux-pinned-leanctx:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The Workspace CLI contract needs the real LeanCTX dev binary; it drives
-      # `harr workspace` against it end to end (including checkout rebind).
-      # TODO: pin back to main once smollgreymouse/lean-ctx#21 merges.
-      - uses: actions/checkout@v4
-        with:
-          repository: smollgreymouse/lean-ctx
-          ref: feat/workspace-rebind
-          path: lean-ctx
-      - name: Build LeanCTX dev binary
-        run: cargo build --locked --manifest-path lean-ctx/rust/Cargo.toml
+      # Gate pull requests against exactly the pinned release binary a harr
+      # release would bundle, fetched and verified by the same pin rules as the
+      # release workflow (tag + checksum + build identity).
+      # Requires the pinned release to contain the Workspace contract under
+      # test: bump components.sh from a lean-ctx harr-v* release first.
+      - name: Fetch pinned LeanCTX release binary
         env:
-          LEAN_CTX_EMBEDDINGS_AUTO_DOWNLOAD: "0"
+          GH_TOKEN: ${{ github.token }}
+        run: tests/fetch-pinned-leanctx.sh "$RUNNER_TEMP/lean-ctx"
       - name: Workspace CLI contract
         run: bash tests/workspace-cli.sh
         env:
-          LEANCTX_TEST_BIN: ${{ github.workspace }}/lean-ctx/rust/target/debug/lean-ctx
-          LEAN_CTX_EMBEDDINGS_AUTO_DOWNLOAD: "0"
+          LEANCTX_TEST_BIN: ${{ runner.temp }}/lean-ctx/lean-ctx
 
   macos-selftest:
     runs-on: macos-latest
