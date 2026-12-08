@@ -56,7 +56,7 @@ def configure_packaged_leanctx(source: Path, fixture: Path, build: str, tag: str
     fixture.write_text(
         "#!/bin/sh\n"
         "if [ \"${1:-}\" = --version ]; then\n"
-        f"  echo 'lean-ctx 3.11.0 (Harr build {build_id}, https://github.com/yvgude/lean-ctx)'\n"
+        f"  echo 'lean-ctx 3.11.0 (Harr build {build_id}, https://github.com/smollgreymouse/lean-ctx)'\n"
         "  exit 0\n"
         "fi\n"
         "echo 'fake packaged LeanCTX only supports --version' >&2\n"

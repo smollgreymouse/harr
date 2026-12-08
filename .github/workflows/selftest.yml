@@ -87,6 +87,24 @@ jobs:
       - name: Clean takeover and rollback
         run: bash tests/clean-harness.sh
 
+  linux-pinned-leanctx:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Gate pull requests against exactly the pinned release binary a harr
+      # release would bundle, fetched and verified by the same pin rules as the
+      # release workflow (tag + checksum + build identity).
+      # Requires the pinned release to contain the Workspace contract under
+      # test: bump components.sh from a lean-ctx harr-v* release first.
+      - name: Fetch pinned LeanCTX release binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tests/fetch-pinned-leanctx.sh "$RUNNER_TEMP/lean-ctx"
+      - name: Workspace CLI contract
+        run: bash tests/workspace-cli.sh
+        env:
+          LEANCTX_TEST_BIN: ${{ runner.temp }}/lean-ctx/lean-ctx
+
   macos-selftest:
     runs-on: macos-latest
     steps:
