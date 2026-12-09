@@ -1,0 +1,7 @@
+# Harr 1.0.4
+
+- Workspace repair: new explicit `harr workspace rebind <path>` restores a Workspace whose primary checkout binding went stale after a legitimate `git clone` over an existing project directory (LeanCTX used to fail startup with a misleading `primary mismatch` and no repair route). The error message now distinguishes path/git-dir/generation mismatches, shows both generations, and names the repair command; `harr workspace remove` stays reachable from the stale state (it is the fallback when checkout identity changed).
+- Bundled LeanCTX pinned to `harr-v3.11.0-unified.11` (identity `harr-v3.11.0-unified.11@09a151526df4`): workspace-admin rebind, build provenance attestation, fork-origin provenance line, linux/windows release targets.
+- Supply chain: harr release split into a read-only build job and a publish job; the pinned LeanCTX binary is executed only under read-only credentials; `leanctx.sha256` is published as a release asset; version-string assertions use the fork repository.
+- CI: new `linux-pinned-leanctx` job gates every pull request on the actual pinned release binary via `tests/fetch-pinned-leanctx.sh`, running the full Workspace CLI contract (including rebind scenarios); the sibling-worktree Workspace expectation tracks lean-ctx main behavior.
+- ZCode routing policy: long-running jobs run as one native background Bash writing a full log plus an rc marker; the wake fetches the outcome through a bounded foreground `ctx_shell` read (#96).
