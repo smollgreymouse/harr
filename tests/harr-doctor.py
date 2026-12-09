@@ -271,7 +271,7 @@ with tempfile.TemporaryDirectory() as td:
     package_real.parent.mkdir(parents=True)
     package_real.write_text(
         "#!/bin/sh\n"
-        "echo 'lean-ctx 3.11.0 (Harr build package-test-id, https://github.com/yvgude/lean-ctx)'\n"
+        "echo 'lean-ctx 3.11.0 (Harr build package-test-id, https://github.com/smollgreymouse/lean-ctx)'\n"
     )
     package_real.chmod(0o755)
     libexec = home / ".local" / "libexec" / "harr"
