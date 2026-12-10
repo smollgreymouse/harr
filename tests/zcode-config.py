@@ -56,10 +56,29 @@ with tempfile.TemporaryDirectory(prefix="harr-zcode-config-") as raw:
     run(env, "apply")
     data = json.loads(config_path.read_text(encoding="utf-8"))
     assert data["plugins"] == {"some-plugin": True}
-    assert data["hooks"] == {"enabled": False}
     assert data["mcp"]["servers"]["other-server"] == {"type": "stdio", "command": "other"}
     assert entry(config_path) == managed_entry()
     assert run(env, "status").returncode == 0
+
+    # The Bash guard is a managed hook sub-block: our entry installed and enabled,
+    # foreign hook entries preserved alongside it.
+    assert data["hooks"]["enabled"] is True
+    pre = data["hooks"]["events"]["PreToolUse"]
+    ours = [e for e in pre if e.get("matcher") == "^Bash$"]
+    assert len(ours) == 1
+    assert ours[0]["hooks"][0]["command"].endswith('rc=$?; [ "$rc" -eq 77 ] && exit 2; exit 0')
+
+    # HARR_BASH_GUARD=0 removes only our hook entry; foreign data is untouched.
+    env_noguard = dict(env, HARR_BASH_GUARD="0")
+    run(env_noguard, "apply")
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    assert data["plugins"] == {"some-plugin": True}
+    assert data["mcp"]["servers"]["other-server"] == {"type": "stdio", "command": "other"}
+    assert entry(config_path) == managed_entry()
+    pre = data["hooks"]["events"]["PreToolUse"] if isinstance(data.get("hooks"), dict) and isinstance(data["hooks"].get("events"), dict) else []
+    assert all("^Bash$" not in str(e.get("matcher")) for e in pre)
+    assert not (tmp / "zcode/harr/bash-guard.py").exists()
+    run(env, "apply")  # guard back on for the remaining phases
 
     # The previous Harr direct registration is adoptable but reported stale.
     data = json.loads(config_path.read_text(encoding="utf-8"))
