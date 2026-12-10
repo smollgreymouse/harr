@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import sys
 import tempfile
@@ -19,6 +20,122 @@ from pathlib import Path
 from typing import Any
 
 SERVER_NAME = "lean-ctx"
+
+# Native-Bash guard (PreToolUse hook). Enabled by default; HARR_BASH_GUARD=0 disables it.
+BASH_GUARD_HOOK_SOURCE = Path(__file__).with_name("zcode-bash-guard-hook.py")
+BASH_GUARD_RELPATH = Path("harr") / "bash-guard.py"
+BASH_GUARD_MATCHER = "^Bash$"
+BASH_GUARD_COMMAND = '"{python}" -I "{script}"; rc=$?; [ "$rc" -eq 77 ] && exit 2; exit 0'
+BASH_GUARD_BACKUP = "config.json.harr-bak"
+
+
+def bash_guard_enabled() -> bool:
+    return os.environ.get("HARR_BASH_GUARD", "1") != "0"
+
+
+def bash_guard_script(zcode_home: Path) -> Path:
+    return zcode_home / BASH_GUARD_RELPATH
+
+
+def _is_our_hook(hook: Any, script: Path) -> bool:
+    return isinstance(hook, dict) and str(script) in str(hook.get("command", ""))
+
+
+def _strip_our_hooks(entries: Any, script: Path) -> list[Any]:
+    kept: list[Any] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if isinstance(entry, dict) and isinstance(entry.get("hooks"), list):
+            inner = [h for h in entry["hooks"] if not _is_our_hook(h, script)]
+            if not inner:
+                continue
+            if len(inner) != len(entry["hooks"]):
+                entry = dict(entry, hooks=inner)
+        kept.append(entry)
+    return kept
+
+
+def upsert_bash_guard(config: dict[str, Any], zcode_home: Path) -> None:
+    """Add/refresh the managed PreToolUse hook entry; foreign hooks are preserved."""
+    script = bash_guard_script(zcode_home)
+    hooks = config.setdefault("hooks", {})
+    if not isinstance(hooks, dict):
+        config["hooks"] = hooks = {}
+    events = hooks.setdefault("events", {})
+    if not isinstance(events, dict):
+        hooks["events"] = events = {}
+    pre = events.get("PreToolUse")
+    entry = {
+        "matcher": BASH_GUARD_MATCHER,
+        "hooks": [
+            {
+                "type": "command",
+                "command": BASH_GUARD_COMMAND.format(python=sys.executable, script=script),
+            }
+        ],
+    }
+    events["PreToolUse"] = _strip_our_hooks(pre, script) + [entry]
+    hooks["enabled"] = True
+
+
+def remove_bash_guard(config: dict[str, Any], zcode_home: Path) -> bool:
+    """Remove the managed hook entry; other hooks and `hooks.enabled` are untouched."""
+    script = bash_guard_script(zcode_home)
+    hooks = config.get("hooks")
+    events = hooks.get("events") if isinstance(hooks, dict) else None
+    pre = events.get("PreToolUse") if isinstance(events, dict) else None
+    if not isinstance(pre, list):
+        return False
+    kept = _strip_our_hooks(pre, script)
+    if kept == pre:
+        return False
+    events["PreToolUse"] = kept
+    return True
+
+
+def install_bash_guard(zcode_home: Path) -> None:
+    script = bash_guard_script(zcode_home)
+    script.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(BASH_GUARD_HOOK_SOURCE, script)
+    config_path = CONFIG
+    if config_path.exists():
+        backup = config_path.with_name(BASH_GUARD_BACKUP)
+        if not backup.exists():
+            shutil.copy2(config_path, backup)
+    config = load_config()
+    upsert_bash_guard(config, zcode_home)
+    write_config(config)
+
+
+def uninstall_bash_guard(zcode_home: Path) -> None:
+    if CONFIG.exists():
+        config = load_config()
+        if remove_bash_guard(config, zcode_home):
+            write_config(config)
+    try:
+        bash_guard_script(zcode_home).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def bash_guard_state(zcode_home: Path) -> str:
+    script = bash_guard_script(zcode_home)
+    if not bash_guard_enabled():
+        return "disabled"
+    if not script.exists():
+        return "missing"
+    config = load_config()
+    hooks = config.get("hooks")
+    events = hooks.get("events") if isinstance(hooks, dict) else None
+    pre = events.get("PreToolUse") if isinstance(events, dict) else None
+    if isinstance(pre, list) and any(
+        isinstance(e, dict)
+        and e.get("matcher") == BASH_GUARD_MATCHER
+        and isinstance(e.get("hooks"), list)
+        and any(_is_our_hook(h, script) for h in e["hooks"])
+        for e in pre
+    ) and isinstance(hooks, dict) and hooks.get("enabled") is True:
+        return "managed"
+    return "missing"
 
 
 def default_leanctx_command() -> Path:
@@ -139,6 +256,12 @@ def apply() -> None:
     servers[SERVER_NAME] = expected_entry()
     write_config(config)
     print(f"Applied Harr ZCode MCP registration: {CONFIG}")
+    if bash_guard_enabled():
+        install_bash_guard(ZCODE_HOME)
+        print(f"Applied Harr ZCode Bash guard: {bash_guard_script(ZCODE_HOME)}")
+    else:
+        uninstall_bash_guard(ZCODE_HOME)
+        print("Removed Harr ZCode Bash guard (HARR_BASH_GUARD=0)")
 
 
 def status() -> int:
@@ -173,7 +296,13 @@ def main() -> int:
         apply()
         return 0
     if command == "status":
-        return status()
+        rc = status()
+        try:
+            print(f"zcode-bash-guard\t{bash_guard_state(ZCODE_HOME)}\t{bash_guard_script(ZCODE_HOME)}")
+        except Exception as exc:
+            print(f"zcode-bash-guard\tinvalid\t{exc}")
+            rc = 2
+        return rc
     print("usage: zcode-config.py {apply|status}", file=sys.stderr)
     return 2
 

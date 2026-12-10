@@ -24,7 +24,20 @@ cmd_hosts_apply() {
   [[ -r "$HARR_ZCODE_HELPER" ]] || die "ZCode helper missing: $HARR_ZCODE_HELPER"
   env HARR_PLATFORM="${HARR_PLATFORM:-linux}" python3 "$HARR_OPENCODE_HELPER" apply
   env HARR_PLATFORM="${HARR_PLATFORM:-linux}" python3 "$HARR_CODEX_HELPER" apply
-  env HARR_PLATFORM="${HARR_PLATFORM:-linux}" python3 "$HARR_ZCODE_HELPER" apply
+  env HARR_PLATFORM="${HARR_PLATFORM:-linux}" HARR_BASH_GUARD="$(zcode_bash_guard_flag)" python3 "$HARR_ZCODE_HELPER" apply
+}
+
+zcode_bash_guard_flag() {
+  # HOST_BASH_GUARD lives in the zcode host adapter; default to enabled.
+  local adapter='' flag='1'
+  if type agent_adapter >/dev/null 2>&1; then
+    adapter="$(agent_adapter zcode 2>/dev/null || true)"
+    if [[ -n "$adapter" && -r "$adapter" ]]; then
+      flag="$(bash -c "source $(printf '%q' "$adapter") >/dev/null 2>&1; echo \${HOST_BASH_GUARD:-1}")"
+    fi
+  fi
+  [[ "$flag" == "0" ]] || flag='1'
+  printf '%s' "$flag"
 }
 
 host_helper_status_row() {

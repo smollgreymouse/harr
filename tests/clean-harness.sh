@@ -461,6 +461,78 @@ grep -Fq 'save the script to a file and run it by absolute path through' "${CODE
 ! grep -q 'Investigation uses MCP; editing uses the native host editor' "${HARR_ZCODE_HOME}/AGENTS.md"
 ! grep -q 'Keep the 4096-token LeanCTX budget' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -q 'Investigation uses MCP; editing uses the native host editor' "${CODEX_HOME}/AGENTS.md"
+# ZCode bash guard (PreToolUse ^Bash$): allow-list = one plain `harr workspace ...` + run_in_background; fail-open otherwise.
+ZGUARD="${HARR_ZCODE_HOME}/harr/bash-guard.py"
+ZGUARD_CFG="${HARR_ZCODE_HOME}/cli/config.json"
+test -f "${ZGUARD}"
+ZGUARD_HOOK="$(python3 -I -c 'import json, sys
+c = json.load(open(sys.argv[1]))
+e = [x for x in c["hooks"]["events"]["PreToolUse"] if x.get("matcher") == "^Bash$"]
+assert len(e) == 1 and c["hooks"]["enabled"] is True
+print(e[0]["hooks"][0]["command"])' "${ZGUARD_CFG}")"
+zguard_rc() {  # $1 = tool_input JSON, $2 = hook command override (default: as rendered); prints the exit code
+  local rc=0
+  printf '{"tool_name":"Bash","tool_input":%s}' "$1" | sh -c "${2:-${ZGUARD_HOOK}}" >/dev/null 2>&1 || rc=$?
+  echo "${rc}"
+}
+# deny: heredoc script, bare git, chained harr workspace
+[ "$(zguard_rc '{"command":"python3 - <<EOF\nprint(1)\nEOF"}')" = 2 ]
+[ "$(zguard_rc '{"command":"git pull -q"}')" = 2 ]
+[ "$(zguard_rc '{"command":"harr workspace show && git pull"}')" = 2 ]
+# allow: plain harr workspace, background job, wake timer
+[ "$(zguard_rc '{"command":"harr workspace show"}')" = 0 ]
+[ "$(zguard_rc '{"command":"harr workspace sync /work/tree-a"}')" = 0 ]
+[ "$(zguard_rc '{"command":"make test > /tmp/job.log 2>&1; echo rc=$? >> /tmp/job.log","run_in_background":true}')" = 0 ]
+[ "$(zguard_rc '{"command":"sleep 300; echo done","run_in_background":true}')" = 0 ]
+# fail-open inside the script: unparsable or empty stdin, foreign tool
+printf '%s' 'not json' | sh -c "${ZGUARD_HOOK}" >/dev/null 2>&1
+printf '' | sh -c "${ZGUARD_HOOK}" >/dev/null 2>&1
+printf '%s' '{"tool_name":"Read","tool_input":{"command":"git pull"}}' | sh -c "${ZGUARD_HOOK}" >/dev/null 2>&1
+# fail-open at process level: the wrapper maps ONLY 77 to 2 (python3 exits 2 on a missing file)
+printf 'raise RuntimeError("broken guard")\n' > "${HARR_ZCODE_HOME}/harr/broken-guard.py"
+printf 'this is not python (((\n' > "${HARR_ZCODE_HOME}/harr/syntax-guard.py"
+for BROKEN in broken-guard.py syntax-guard.py missing-guard.py; do
+  [ "$(zguard_rc '{"command":"git pull -q"}' "$(printf '%s' "${ZGUARD_HOOK}" | sed "s#${ZGUARD}#${HARR_ZCODE_HOME}/harr/${BROKEN}#")")" = 0 ]
+done
+# merge semantics + idempotency, exercised directly against the helper:
+# a foreign key and a foreign hook survive, our ^Bash$ entry stays exactly one.
+python3 -I - "${ROOT}/common/hosts/zcode-config.py" <<'PYEOF'
+import json, os, sys, tempfile, importlib.util
+home = tempfile.mkdtemp(prefix='zguard-merge-')
+os.makedirs(os.path.join(home, 'cli'), exist_ok=True)
+cfg = os.path.join(home, 'cli', 'config.json')
+base = {"sample": "keep", "mcp": {"servers": {"lean-ctx": {"type": "stdio", "command": "lean-ctx", "args": ["mcp"]}}},
+        "hooks": {"enabled": False, "events": {"PreToolUse": [{"matcher": "Other", "hooks": [{"type": "command", "command": "sample-keep"}]}]}}}
+open(cfg, 'w').write(json.dumps(base))
+spec = importlib.util.spec_from_file_location('zc', sys.argv[1])
+zc = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(zc)
+os.environ['HARR_ZCODE_HOME'] = home
+zc.ZCODE_HOME = __import__('pathlib').Path(home)
+zc.CONFIG = zc.ZCODE_HOME / 'cli' / 'config.json'
+zc.install_bash_guard(zc.ZCODE_HOME)
+got = json.load(open(cfg))
+assert got["sample"] == "keep"
+assert got["hooks"]["enabled"] is True
+assert got["hooks"]["events"]["PreToolUse"][-1]["matcher"] == "^Bash$"
+assert [x for x in got["hooks"]["events"]["PreToolUse"] if x.get("matcher") == "Other"][0]["hooks"][0]["command"] == "sample-keep"
+assert len([x for x in got["hooks"]["events"]["PreToolUse"] if x.get("matcher") == "^Bash$"]) == 1
+# second foreign entry + idempotent re-apply
+got["hooks"]["events"]["PreToolUse"].append({"matcher": "Other", "hooks": [{"type": "command", "command": "sample-keep"}]})
+open(cfg, 'w').write(json.dumps(got))
+zc.install_bash_guard(zc.ZCODE_HOME)
+again = json.load(open(cfg))
+assert len([x for x in again["hooks"]["events"]["PreToolUse"] if x.get("matcher") == "Other"]) == 2
+zc.install_bash_guard(zc.ZCODE_HOME)
+before = open(cfg).read()
+zc.install_bash_guard(zc.ZCODE_HOME)
+assert open(cfg).read() == before
+assert os.path.exists(os.path.join(home, 'cli', 'config.json.harr-bak'))
+# uninstall removes only ours
+zc.remove_bash_guard(again, zc.ZCODE_HOME)
+assert len([x for x in again["hooks"]["events"]["PreToolUse"] if x.get("matcher") == "Other"]) == 2
+print('guard-merge: OK')
+PYEOF
 # ZCode skills: harr/harr-workspace use their zcode variants; variant files never leak.
 [[ -f "${HARR_ZCODE_HOME}/skills/harr/SKILL.md" ]]
 [[ -f "${HARR_ZCODE_HOME}/skills/lean-ctx/SKILL.md" ]]
