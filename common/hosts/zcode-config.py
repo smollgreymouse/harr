@@ -10,6 +10,8 @@ authority uses the `harr workspace` CLI through the native shell.
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import shutil
@@ -296,12 +298,15 @@ def main() -> int:
         apply()
         return 0
     if command == "status":
-        rc = status()
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            rc = status()
+        detail = captured.getvalue().rstrip("\n") or "-"
         try:
-            print(f"zcode-bash-guard\t{bash_guard_state(ZCODE_HOME)}\t{bash_guard_script(ZCODE_HOME)}")
+            detail += f"; guard={bash_guard_state(ZCODE_HOME)}" if rc == 0 else ""
         except Exception as exc:
-            print(f"zcode-bash-guard\tinvalid\t{exc}")
-            rc = 2
+            detail += f"; guard=invalid({exc})"
+        print(detail)
         return rc
     print("usage: zcode-config.py {apply|status}", file=sys.stderr)
     return 2
