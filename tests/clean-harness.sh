@@ -634,7 +634,11 @@ grep -q 'references/leanctx-graph.md' "${XDG_CONFIG_HOME}/opencode/skills/harr/S
 [[ -f "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md" ]]
 grep -q 'ctx_callgraph' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md"
 grep -q 'CodeGraph remains FIRST' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md"
+grep -q 'references/leanctx-url-read.md' "${XDG_CONFIG_HOME}/opencode/skills/harr/SKILL.md"
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-url-read.md" ]]
+grep -q 'ctx_url_read' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-url-read.md"
 grep -q 'Read-only LeanCTX graph fallbacks' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -q 'Public URL/PDF/RSS/YouTube fallback' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -q 'do not attempt bare network Git first' "${XDG_CONFIG_HOME}/opencode/skills/lean-ctx/SKILL.md"
 
 "${ROOT}/linux/harr" agents status
