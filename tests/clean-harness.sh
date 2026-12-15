@@ -630,6 +630,11 @@ grep -q 'HARR_LEANCTX_REPO="smollgreymouse/lean-ctx"' "${ROOT}/linux/files/harr-
 grep -q 'references/git.md' "${XDG_CONFIG_HOME}/opencode/skills/harr/SKILL.md"
 [[ -f "${XDG_CONFIG_HOME}/opencode/skills/harr/references/git.md" ]]
 grep -q 'harr git -C /absolute/repository/path' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/git.md"
+grep -q 'references/leanctx-graph.md' "${XDG_CONFIG_HOME}/opencode/skills/harr/SKILL.md"
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md" ]]
+grep -q 'ctx_callgraph' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md"
+grep -q 'CodeGraph remains FIRST' "${XDG_CONFIG_HOME}/opencode/skills/harr/references/leanctx-graph.md"
+grep -q 'Read-only LeanCTX graph fallbacks' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -q 'do not attempt bare network Git first' "${XDG_CONFIG_HOME}/opencode/skills/lean-ctx/SKILL.md"
 
 "${ROOT}/linux/harr" agents status
