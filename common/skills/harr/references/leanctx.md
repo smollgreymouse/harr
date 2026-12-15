@@ -4,7 +4,7 @@ LeanCTX is Harr's context/repository access layer and one gateway route for down
 
 ## Direct surface
 
-Harr intentionally advertises only:
+Harr intentionally advertises:
 
 - `ctx_read`
 - `ctx_shell`
@@ -13,7 +13,7 @@ Harr intentionally advertises only:
 - `ctx_tools`
 - `ctx_call`
 
-Do not assume other LeanCTX tools are directly exposed. Use `ctx_call` only for a known, non-editing rare capability rather than expanding the permanent MCP surface. Do not use it to discover edit/patch tools.
+Strict-workspace mode advertises only these direct tools; the configured memory capabilities (`ctx_knowledge`, `ctx_memory`, `ctx_session`, `ctx_summary`, `ctx_package`) stay hidden behind `ctx_call`. The memory capabilities back the Harr `hug`/`mun` skills; follow the Harr memory workflow in the global policy and reveal detailed skill references lazily. Do not assume other LeanCTX tools are directly exposed. Use `ctx_call` for archived shell recovery and known non-editing memory capabilities rather than expanding the permanent MCP surface. Do not use it to discover edit/patch tools.
 
 Editing stays outside LeanCTX; use the host's native editor.
 

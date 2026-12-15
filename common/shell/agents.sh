@@ -137,6 +137,7 @@ cmd_agents_orchestration() {
       require_clean_ownership
       asa_config "$sub"
       cmd_agents_apply codex
+      cmd_agents_apply opencode
       cmd_agents_apply zcode
       cmd_leanctx_apply
       ;;
@@ -193,7 +194,7 @@ render_agent_policy() {
   # shellcheck disable=SC1090
   source "$adapter"
   [[ -n "$CTX_READ" && -n "$CTX_SHELL" && -n "$CTX_SEARCH" && -n "$CTX_GLOB" && -n "$CTX_TOOLS" && -n "$CTX_CALL" && -n "$HOST_NATIVE_POLICY" ]] || die "incomplete Harr host adapter: $adapter"
-  if [[ "$agent" != codex && "$agent" != zcode ]] || ! orchestration_enabled; then
+  if ! orchestration_enabled; then
     HOST_ORCHESTRATION_POLICY=''
   fi
   expanded="$(mktemp)"
@@ -251,17 +252,17 @@ restore_agent_harness() {
   local agent="$1" key
   case "$agent" in
     codex)
-      for key in codex-agents codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-ein; do
+      for key in codex-agents codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-ein codex-skill-hug codex-skill-mun codex-skill-handoff; do
         restore_agent_snapshot_item "$key"
       done
       ;;
     opencode)
-      for key in opencode-agents opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-ein; do
+      for key in opencode-agents opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-ein opencode-skill-hug opencode-skill-mun opencode-skill-handoff; do
         restore_agent_snapshot_item "$key"
       done
       ;;
     zcode)
-      for key in zcode-agents zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein; do
+      for key in zcode-agents zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-hug zcode-skill-mun zcode-skill-handoff; do
         restore_agent_snapshot_item "$key"
       done
       ;;
@@ -276,14 +277,12 @@ cmd_agents_apply() {
   local agent skill root
   if ! agent_harness_enabled; then
     while IFS= read -r agent; do
-      if [[ "$agent" == codex || "$agent" == zcode ]]; then
-        if orchestration_enabled; then
-          install_one_skill "$agent" asa
-        else
-          remove_managed_skill "$agent" asa
-        fi
-        sync_asa_role
+      if orchestration_enabled; then
+        install_one_skill "$agent" asa
+      else
+        remove_managed_skill "$agent" asa
       fi
+      sync_asa_role
     done < <(agent_targets "$requested")
     return
   fi
@@ -291,7 +290,7 @@ cmd_agents_apply() {
   if grep -q '"ein_instance"' "$HARR_MCP_EFFECTIVE" 2>/dev/null; then einherjar_enabled=1; fi
   while IFS= read -r agent; do
     install_agent_policy "$agent"
-    for skill in lean-ctx mun harr; do install_one_skill "$agent" "$skill"; done
+    for skill in lean-ctx hug mun handoff harr; do install_one_skill "$agent" "$skill"; done
     root="$(agent_skill_root "$agent")"
     if [[ "${HARR_PLATFORM:-linux}" == linux ]]; then
       install_one_skill "$agent" harr-workspace
@@ -300,14 +299,12 @@ cmd_agents_apply() {
     fi
     remove_managed_skill "$agent" gigacode-executor
     remove_managed_skill "$agent" einherjar-worker
-    if [[ ( "$agent" == codex || "$agent" == zcode ) ]] && orchestration_enabled; then
+    if orchestration_enabled; then
       install_one_skill "$agent" asa
     else
       remove_managed_skill "$agent" asa
     fi
-    if [[ "$agent" == codex || "$agent" == zcode ]]; then
-      sync_asa_role
-    fi
+    sync_asa_role
     if ((einherjar_enabled)); then
       install_one_skill "$agent" ein
     else
@@ -349,11 +346,11 @@ cmd_agents_status() {
   printf 'ownership: %s\n' "$ownership"
   printf 'harness: %s\n' "$(if agent_harness_enabled; then printf enabled; else printf disabled; fi)"
   printf 'orchestration: %s\n' "$(if orchestration_enabled; then printf enabled; else printf disabled; fi)"
-  printf '%-12s %-12s %-14s %-12s %-10s %-10s %s\n' AGENT POLICY LEAN-CTX HARR ASA EIN WORKSPACE
+  printf '%-12s %-12s %-14s %-12s %-10s %-10s %-10s %-8s %-8s %-8s %s\n' AGENT POLICY LEAN-CTX HARR ASA EIN WORKSPACE HUG MUN HANDOFF
   for agent in codex opencode zcode; do
-    local asa_state='n/a'
-    [[ "$agent" == codex || "$agent" == zcode ]] && asa_state="$(skill_state "$agent" asa)"
-    printf '%-12s %-12s %-14s %-12s %-10s %-10s %s\n' "$agent" "$(policy_state "$agent")" "$(skill_state "$agent" lean-ctx)" "$(skill_state "$agent" harr)" "$asa_state" "$(skill_state "$agent" ein)" "$(skill_state "$agent" harr-workspace)"
+    local asa_state
+    asa_state="$(skill_state "$agent" asa)"
+    printf '%-12s %-12s %-14s %-12s %-10s %-10s %-10s %-8s %-8s %-8s %s\n' "$agent" "$(policy_state "$agent")" "$(skill_state "$agent" lean-ctx)" "$(skill_state "$agent" harr)" "$asa_state" "$(skill_state "$agent" ein)" "$(skill_state "$agent" harr-workspace)" "$(skill_state "$agent" hug)" "$(skill_state "$agent" mun)" "$(skill_state "$agent" handoff)"
   done
 }
 
@@ -366,7 +363,7 @@ cmd_agents() {
     harness) cmd_agents_harness "$@" ;;
     orchestration) cmd_agents_orchestration "$@" ;;
     asa) cmd_agents_asa "$@" ;;
-    help|-h|--help) printf '%s\n' 'Usage:' '  harr agents apply [all|codex|opencode|zcode]' '  harr agents status' '  harr agents harness {status|enable|disable}' '  harr agents orchestration {status|enable|disable}' '  harr agents asa status' '  harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL]' '  harr agents asa models' '  harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY' '  harr agents asa apply' ;;
+    help|-h|--help) printf '%s\n' 'Usage:' '  harr agents apply [all|codex|opencode|zcode]' '  harr agents status' '  harr agents harness {status|enable|disable}' '  harr agents orchestration {status|enable|disable}' '  harr agents asa status' '  harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL] [--opencode-model PROVIDER/MODEL[#VARIANT]]' '  harr agents asa models' '  harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY' '  harr agents asa apply' ;;
     *) die "unknown agents command: $command (see harr help)" ;;
   esac
 }

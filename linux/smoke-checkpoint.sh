@@ -46,6 +46,9 @@ codex-skill-gigacode|${CODEX_HOME_REAL}/skills/gigacode-executor
 codex-skill-einherjar|${CODEX_HOME_REAL}/skills/einherjar-worker
 codex-skill-asa|${CODEX_HOME_REAL}/skills/asa
 codex-skill-ein|${CODEX_HOME_REAL}/skills/ein
+codex-skill-hug|${CODEX_HOME_REAL}/skills/hug
+codex-skill-mun|${CODEX_HOME_REAL}/skills/mun
+codex-skill-handoff|${CODEX_HOME_REAL}/skills/handoff
 codex-agent-asa|${CODEX_HOME_REAL}/agents/asa-architect.toml
 opencode-agents|${XDG_CONFIG_HOME_REAL}/opencode/AGENTS.md
 opencode-jsonc|${XDG_CONFIG_HOME_REAL}/opencode/opencode.jsonc
@@ -56,6 +59,11 @@ opencode-skill-leanctx|${XDG_CONFIG_HOME_REAL}/opencode/skills/lean-ctx
 opencode-skill-gigacode|${XDG_CONFIG_HOME_REAL}/opencode/skills/gigacode-executor
 opencode-skill-einherjar|${XDG_CONFIG_HOME_REAL}/opencode/skills/einherjar-worker
 opencode-skill-ein|${XDG_CONFIG_HOME_REAL}/opencode/skills/ein
+opencode-skill-asa|${XDG_CONFIG_HOME_REAL}/opencode/skills/asa
+opencode-agent-asa|${XDG_CONFIG_HOME_REAL}/opencode/agents/asa-architect.md
+opencode-skill-hug|${XDG_CONFIG_HOME_REAL}/opencode/skills/hug
+opencode-skill-mun|${XDG_CONFIG_HOME_REAL}/opencode/skills/mun
+opencode-skill-handoff|${XDG_CONFIG_HOME_REAL}/opencode/skills/handoff
 opencode-leanctx|${XDG_CONFIG_HOME_REAL}/opencode/lean-ctx
 opencode-desktop-leanctx|${XDG_CONFIG_HOME_REAL}/ai.opencode.desktop/lean-ctx
 harr-share|${HOME}/.local/share/harr

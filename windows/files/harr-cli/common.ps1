@@ -132,7 +132,7 @@ function Render-Policy([string]$Agent) {
     foreach ($name in @('CTX_READ','CTX_SHELL','CTX_SEARCH','CTX_GLOB','CTX_TOOLS','CTX_CALL','HOST_ORCHESTRATION_POLICY','HOST_NATIVE_POLICY')) {
         if (-not $adapter.ContainsKey($name)) { throw "Incomplete Harr host adapter: $Agent ($name missing)" }
         $value = [string]$adapter[$name]
-        if ($name -eq 'HOST_ORCHESTRATION_POLICY' -and (($Agent -ne 'codex') -or -not (Test-OrchestrationEnabled))) { $value = '' }
+        if ($name -eq 'HOST_ORCHESTRATION_POLICY' -and -not (Test-OrchestrationEnabled)) { $value = '' }
         $text = $text.Replace("{{$name}}", $value)
     }
     Ensure-McpEffective
@@ -174,6 +174,7 @@ function Remove-HarrManagedSkill([string]$Target) {
 function Invoke-AsaConfig([string[]]$CommandArgs, [switch]$AllowFailure) {
     $env:HARR_CONFIG_DIR = $HarrConfig
     $env:CODEX_HOME = $CodexHome
+    $env:XDG_CONFIG_HOME = $ConfigHome
     return Invoke-Python -CommandArgs (@($AsaConfig) + @($CommandArgs)) -AllowFailure:$AllowFailure
 }
 function Invoke-HarnessConfig([string[]]$CommandArgs, [switch]$AllowFailure) {
@@ -207,9 +208,9 @@ function Restore-AgentSnapshotItem([string]$Name) {
 }
 function Restore-AgentHarness([string]$Agent) {
     [string[]]$items = if ($Agent -eq 'codex') {
-        @('codex-agents','codex-skill-harr','codex-skill-leanctx','codex-skill-ein')
+        @('codex-agents','codex-skill-harr','codex-skill-leanctx','codex-skill-ein','codex-skill-hug','codex-skill-mun','codex-skill-handoff')
     } elseif ($Agent -eq 'opencode') {
-        @('opencode-agents','opencode-skill-harr','opencode-skill-leanctx','opencode-skill-ein')
+        @('opencode-agents','opencode-skill-harr','opencode-skill-leanctx','opencode-skill-ein','opencode-skill-hug','opencode-skill-mun','opencode-skill-handoff')
     } else { throw "Unknown agent: $Agent" }
     foreach ($name in $items) { Restore-AgentSnapshotItem $name }
 }
@@ -219,15 +220,13 @@ function Apply-Agents([string]$Requested = 'all') {
     [string[]]$agents = if ($Requested -eq 'all') { @('codex','opencode') } elseif ($Requested -in @('codex','opencode')) { @($Requested) } else { throw 'usage: harr agents apply [all|codex|opencode]' }
     if (-not (Test-AgentHarnessEnabled)) {
         foreach ($agent in $agents) {
-            if ($agent -eq 'codex') {
-                $skillRoot = Agent-SkillRoot $agent
-                if (Test-OrchestrationEnabled) {
-                    Copy-TreeFresh (Join-Path $CommonDir 'skills\asa') (Join-Path $skillRoot 'asa')
-                } else {
-                    Remove-HarrManagedSkill (Join-Path $skillRoot 'asa')
-                }
-                Sync-AsaRole
+            $skillRoot = Agent-SkillRoot $agent
+            if (Test-OrchestrationEnabled) {
+                Copy-TreeFresh (Join-Path $CommonDir 'skills\asa') (Join-Path $skillRoot 'asa')
+            } else {
+                Remove-HarrManagedSkill (Join-Path $skillRoot 'asa')
             }
+            Sync-AsaRole
         }
         return
     }
@@ -242,15 +241,18 @@ function Apply-Agents([string]$Requested = 'all') {
         $skillRoot = Agent-SkillRoot $agent
         Write-Utf8 $policy (Render-Policy $agent)
         Copy-TreeFresh (Join-Path $CommonDir 'skills\lean-ctx') (Join-Path $skillRoot 'lean-ctx')
+        Copy-TreeFresh (Join-Path $CommonDir 'skills\hug') (Join-Path $skillRoot 'hug')
+        Copy-TreeFresh (Join-Path $CommonDir 'skills\mun') (Join-Path $skillRoot 'mun')
+        Copy-TreeFresh (Join-Path $CommonDir 'skills\handoff') (Join-Path $skillRoot 'handoff')
         Install-HarrSkill (Join-Path $skillRoot 'harr')
         Remove-HarrManagedSkill (Join-Path $skillRoot 'gigacode-executor')
         Remove-HarrManagedSkill (Join-Path $skillRoot 'einherjar-worker')
-        if ($agent -eq 'codex' -and (Test-OrchestrationEnabled)) {
+        if (Test-OrchestrationEnabled) {
             Copy-TreeFresh (Join-Path $CommonDir 'skills\asa') (Join-Path $skillRoot 'asa')
         } else {
             Remove-HarrManagedSkill (Join-Path $skillRoot 'asa')
         }
-        if ($agent -eq 'codex') { Sync-AsaRole }
+        Sync-AsaRole
         $einSkill = Join-Path $skillRoot 'ein'
         if ($einherjarEnabled) {
             Copy-TreeFresh (Join-Path $CommonDir 'skills\ein') $einSkill

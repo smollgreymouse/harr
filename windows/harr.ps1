@@ -26,7 +26,7 @@ Harr Windows CLI
   harr agents harness status|enable|disable
   harr agents orchestration status|enable|disable
   harr agents asa status
-  harr agents asa configure [--model MODEL] [--effort EFFORT]
+  harr agents asa configure [--model MODEL] [--effort EFFORT] [--opencode-model PROVIDER/MODEL[#VARIANT]]
   harr agents asa models
   harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY
   harr agents asa apply
@@ -104,7 +104,7 @@ switch ($command) {
             elseif ($orchSub -in @('enable','disable')) {
                 Require-CleanOwnership
                 [void](Invoke-AsaConfig @($orchSub))
-                Apply-Agents 'codex'
+                Apply-Agents 'all'
                 Apply-LeanCtx
             } else { throw 'usage: harr agents orchestration status|enable|disable' }
         }

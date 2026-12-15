@@ -89,10 +89,14 @@ grep -q 'Orchestration: disabled' "${TMP}/orchestration.default"
 ! grep -Fq '$asa' "${CODEX_HOME}/AGENTS.md"
 "${HOME}/.local/bin/harr" agents orchestration enable
 [[ -f "${CODEX_HOME}/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ -f "${CODEX_HOME}/agents/asa-architect.toml" ]]
 grep -Fq "${CODEX_HOME}/skills/asa" "${XDG_CONFIG_HOME}/lean-ctx/config.toml"
 grep -q 'root is the sole agent router' "${CODEX_HOME}/AGENTS.md"
 grep -Fq '$asa' "${CODEX_HOME}/AGENTS.md"
+grep -Fq 'OpenCode orchestration economy' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq '$asa' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 "${HOME}/.local/bin/harr" agents harness disable
 "${HOME}/.local/bin/harr" agents orchestration status >"${TMP}/orchestration.still-enabled"
 grep -q 'Orchestration: enabled' "${TMP}/orchestration.still-enabled"
@@ -105,10 +109,13 @@ grep -q 'OLD OPENCODE POLICY' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -Fq "${CODEX_HOME}/skills/asa" "${XDG_CONFIG_HOME}/lean-ctx/config.toml"
 "${HOME}/.local/bin/harr" agents orchestration disable
 [[ ! -e "${CODEX_HOME}/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ ! -e "${CODEX_HOME}/agents/asa-architect.toml" ]]
 grep -q 'OLD CODEX POLICY' "${CODEX_HOME}/AGENTS.md"
 "${HOME}/.local/bin/harr" agents orchestration enable
 [[ -f "${CODEX_HOME}/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/asa/SKILL.md" ]]
 [[ -f "${CODEX_HOME}/agents/asa-architect.toml" ]]
 grep -q 'OLD CODEX POLICY' "${CODEX_HOME}/AGENTS.md"
 "${HOME}/.local/bin/harr" agents apply all

@@ -23,7 +23,10 @@ function Apply-LeanCtx {
         )
     }
     if (Test-OrchestrationEnabled) {
-        $renderArgs += @('--allow-path', (Join-Path $CodexHome 'skills\asa'))
+        $renderArgs += @(
+            '--allow-path', (Join-Path $CodexHome 'skills\asa'),
+            '--allow-path', (Join-Path $OpenCodeHome 'skills\asa')
+        )
     }
     Invoke-Manager $renderArgs
     Write-Host "Applied Harr LeanCTX config from selected MCP registry: $LeanConfig"

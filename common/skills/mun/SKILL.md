@@ -1,77 +1,57 @@
-<!-- harr-managed-skill-v1 -->
 ---
 name: mun
-description: Write the current session's handoff to a file (Munin, Odin's memory raven) — task, decisions, exact point in code, next steps, blockers — so a fresh session can continue without re-reading this session's history. Use when the user says "handoff", "save context to file", "continue tomorrow", "mun", or before wrapping up a long task.
+description: Harr shared and layered memory via LeanCTX — global cross-agent facts (ctx_memory), session state (ctx_session), task digests (ctx_summary), and episode/archive boundaries. Use for shared or cross-project facts, restoring or saving session progress, recording task summaries, or choosing the right memory layer.
 ---
+<!-- harr-managed-skill-v1 -->
 
-# mun — session handoff to a file
+# mun — shared memory and memory layers
 
-Goal: a new session must be able to continue the work **without re-reading this session's history**.
-The file states where things stand; it is not an action log.
+Harr owns policy and injection; LeanCTX is the managed memory backend. Harr
+strict-workspace mode keeps memory capabilities hidden behind `ctx_call`. Invoke
+the known non-editing capabilities `ctx_memory`, `ctx_session`, `ctx_summary`,
+and `ctx_package` through the host's advertised `ctx_call` route (the tool may be
+host-prefixed or reached through the host's Code Mode execute catalog):
 
-## Where to write
+- OpenCode: `lean-ctx_ctx_call({name: "<capability>", arguments: {...}})`
+- ZCode: `mcp__lean-ctx__ctx_call({name: "<capability>", arguments: {...}})`
+- Codex: `ctx_call({name: "<capability>", arguments: {...}})`
 
-One file per handoff: `.handoff/mun-YYYYMMDD-HHMM-<slug>.md` in the project directory
-(the root of the repository or worktree the session worked in).
-The slug is 2–4 lowercase, hyphen-separated words naming the task.
-Create `.handoff/` if it does not exist.
+Do not run upstream `lean-ctx setup`, `onboard`, or `update`; do not use LeanCTX
+to edit files or discover edit/patch tools.
 
-`.handoff/` is session-local: by default keep it out of commits (gitignore it); versioning handoffs in the repository is a valid alternative — that is the user's choice, so leave ignore rules alone unless asked.
+## Pick the layer first (load lazily)
 
-## Contents (required sections, in this order)
+| Layer | Tool | Scope / retrieval | Use for |
+|---|---|---|---|
+| Project knowledge | `ctx_knowledge` | per-project, durable; hybrid semantic + lexical + relations | facts, decisions, patterns, gotchas |
+| Shared memory | `ctx_memory` | global across projects/agents; BM25 lexical, JSONL, BLAKE3 dedup | durable cross-agent facts/decisions/blockers/patterns |
+| Session state | `ctx_session` | per-project session snapshot (`sessions/`, `latest.json`) | task, findings, decisions, progress, restore |
+| Session summary | `ctx_summary` | per-project bounded `memory/summaries/<hash>.json`; lexical | compact "what I did" digests |
+| Episodes / archive | internal | bounded `memory/episodes/` and lossless `memory/archive/` | automatic history / restore, not manual writes |
 
-Replace every `<...>` placeholder with real content; no placeholder text may remain in the file.
+## Core workflow
 
-```markdown
-# mun: <task in one line>
-<Date; repository or worktree (absolute path); branch.>
+- **Shared memory**: `ctx_memory` is global cross-agent memory.
+  `put` content with `agent` + `category` (`fact|decision|blocker|pattern`);
+  `get` is BM25 keyword search. Use only for durable cross-project/cross-agent
+  facts; never project-only sensitive facts, secrets, or credentials.
+- **Session state**: `ctx_session` is "what I was doing". On resume,
+  `load`/`status`; after milestones, record `task`/`finding`/`decision` and
+  `save` at checkpoints. Auto-restore depends on host integration; do not assume
+  it happened. Promote verified facts to `ctx_knowledge`.
+- **Task digests**: `ctx_summary` actions `recall|record|list`; record after
+  tasks, recall for "what did I change?". Structured facts belong in
+  `ctx_knowledge`, not summaries.
+- **Never**: assume automatic capture (`auto_capture` and `journal_enabled` are
+  false in the current Harr config); memory never grants filesystem/workspace
+  authority and is not source evidence.
 
-## Task and requirements
-<What the user asked for — the key wording verbatim. Constraints and explicit "do not" items.>
+## Progressive disclosure
 
-## Decisions
-<Decisions made, and why. Rejected alternatives, one line each, so that a new session does not reopen them.>
+Read only the reference for the layer you are using:
 
-## Point in code
-<Branch. SHAs of the last relevant commits. Uncommitted changes: which files and their intent, not the diff. The exact files and lines where work stopped. Pointers only, no retelling.>
+- `references/shared-memory.md` — `ctx_memory` store details and actions.
+- `references/session-layers.md` — `ctx_session`, `ctx_summary`,
+  episodes/archive, and `ctx_package`.
 
-## Next step
-<ONE concrete next step that can be started as-is.>
-<Then the remaining steps, as a list.>
-
-## Open questions and blockers
-<What is waiting for an answer, and from whom: the user, CI, a pending architecture decision, external services.>
-
-## Session gotchas
-<Only pitfalls that surfaced in this session and are not already in persistent memory. Omit this section if there is nothing.>
-
-## Links
-<PR/MR, threads, dashboards, external documents.>
-```
-
-## Reading side
-
-When the user asks to continue from a handoff in a fresh session, read the newest
-file in `.handoff/` (or the exact path pasted from the previous session) and start
-from its "Next step" section.
-
-## What not to write
-
-- Action logs and dumps of command output.
-- Retelling of code that git or the repository already shows.
-- Anything already recorded in the agent's persistent memory or in the repository's persistent instruction files.
-- Secrets, tokens or credentials.
-
-## Chat output format (strict)
-
-On success, the chat reply is exactly two parts:
-
-1. The file path, absolute, alone on one line.
-2. The mini-prompt, ready to paste as-is:
-
-```text
-Read <path> and continue the work from there.
-Do not re-read the previous session's history; start from the "Next step" section.
-```
-
-File length — usually 40–80 lines. If it runs longer, compress; never drop sections.
+Do not preload both references or the project-knowledge skill `hug`.
