@@ -35,6 +35,7 @@ Load only the reference needed for the current operation:
 
 - installation/component/config commands -> `references/operations.md`
 - LeanCTX/CodeGraph -> `references/leanctx.md` / `references/codegraph.md`
+- Read-only LeanCTX graph fallbacks via `ctx_call` (`ctx_callgraph`, `ctx_impact`, `ctx_graph`, `ctx_architecture`, `ctx_repomap`) -> `references/leanctx-graph.md`
 - host Git / merge-request transport -> `references/git.md`
 - Kubernetes -> `references/kubernetes.md`
 - named Ein setup -> `references/einherjar.md`

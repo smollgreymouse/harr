@@ -1080,6 +1080,7 @@ The permanent policy always keeps the core token-saving rules:
 - missing exact evidence -> narrow LeanCTX read/search/glob/shell;
 - ordinary local Git operations -> exact `git ...` commands through `ctx_shell`; Git network operations -> `harr git ...`; GitLab server/API objects -> `gitlab::*` through `ctx_tools`;
 - known, non-editing uncommon LeanCTX capabilities -> `ctx_call`; never use it to discover edit/patch tools;
+- read-only LeanCTX graph fallbacks (`ctx_callgraph`, `ctx_impact`, `ctx_graph`, `ctx_architecture`, `ctx_repomap`) -> `ctx_call` only when CodeGraph is unavailable/insufficient, with lazy details in `harr` skill `references/leanctx-graph.md`;
 - persistent memory -> known non-editing `ctx_knowledge`/`ctx_memory`/`ctx_session`/`ctx_summary`/`ctx_package` capabilities through `ctx_call` under the Harr memory workflow; `hug` owns project knowledge, `mun` owns shared/session layers, `handoff` writes file handoffs, with references revealed lazily;
 - no broad repository inventory after CodeGraph;
 - no duplicate gateway/direct investigation;

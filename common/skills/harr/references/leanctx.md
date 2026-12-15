@@ -13,7 +13,7 @@ Harr intentionally advertises:
 - `ctx_tools`
 - `ctx_call`
 
-Strict-workspace mode advertises only these direct tools; the configured memory capabilities (`ctx_knowledge`, `ctx_memory`, `ctx_session`, `ctx_summary`, `ctx_package`) stay hidden behind `ctx_call`. The memory capabilities back the Harr `hug`/`mun` skills; follow the Harr memory workflow in the global policy and reveal detailed skill references lazily. Do not assume other LeanCTX tools are directly exposed. Use `ctx_call` for archived shell recovery and known non-editing memory capabilities rather than expanding the permanent MCP surface. Do not use it to discover edit/patch tools.
+Strict-workspace mode advertises only these direct tools; the configured memory capabilities (`ctx_knowledge`, `ctx_memory`, `ctx_session`, `ctx_summary`, `ctx_package`) stay hidden behind `ctx_call`. The memory capabilities back the Harr `hug`/`mun` skills; follow the Harr memory workflow in the global policy and reveal detailed skill references lazily. Read-only LeanCTX graph fallbacks (`ctx_callgraph`, `ctx_impact`, `ctx_graph`, `ctx_architecture`, `ctx_repomap`) are also invoked through `ctx_call` only when CodeGraph is unavailable or insufficient; see `references/leanctx-graph.md` lazily. Do not assume other LeanCTX tools are directly exposed. Use `ctx_call` for archived shell recovery, known non-editing memory capabilities, and those graph fallbacks rather than expanding the permanent MCP surface. Do not use it to discover edit/patch tools.
 
 Editing stays outside LeanCTX; use the host's native editor.
 
