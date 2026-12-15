@@ -131,6 +131,12 @@ grep -q 'Asa effort: xhigh' "${TMP}/orchestration.default"
 [[ ! -e "${CODEX_HOME}/skills/asa" ]]
 [[ ! -e "${CODEX_HOME}/agents/asa-architect.toml" ]]
 
+# Asa ZCode model discovery and quick-switch are wired through the CLI.
+"${ROOT}/linux/harr" agents asa models >"${TMP}/asa.models"
+grep -q 'Asa ZCode model: account:zai-start-plan/GLM-5.3-Flash' "${TMP}/asa.models"
+"${ROOT}/linux/harr" agents asa model account:zai-start-plan/GLM-5.3-Flash >"${TMP}/asa.model"
+grep -q 'Asa ZCode model unchanged: account:zai-start-plan/GLM-5.3-Flash' "${TMP}/asa.model"
+
 # Explicit enable installs the Codex-only orchestration surface.
 "${ROOT}/linux/harr" agents orchestration enable
 [[ -f "${CODEX_HOME}/skills/asa/SKILL.md" ]]

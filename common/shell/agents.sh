@@ -177,8 +177,10 @@ cmd_agents_asa() {
   case "$sub" in
     status) [[ $# -eq 0 ]] || die 'usage: harr agents asa status'; asa_config status ;;
     configure) require_clean_ownership; asa_config configure "$@" --force ;;
+    models) [[ $# -eq 0 ]] || die 'usage: harr agents asa models'; asa_config models ;;
+    model) require_clean_ownership; asa_config model "$@" --force ;;
     apply) [[ $# -eq 0 ]] || die 'usage: harr agents asa apply'; require_clean_ownership; sync_asa_role ;;
-    *) die 'usage: harr agents asa {status|configure|apply}' ;;
+    *) die 'usage: harr agents asa {status|configure|model|models|apply}' ;;
   esac
 }
 
@@ -364,7 +366,7 @@ cmd_agents() {
     harness) cmd_agents_harness "$@" ;;
     orchestration) cmd_agents_orchestration "$@" ;;
     asa) cmd_agents_asa "$@" ;;
-    help|-h|--help) printf '%s\n' 'Usage:' '  harr agents apply [all|codex|opencode|zcode]' '  harr agents status' '  harr agents harness {status|enable|disable}' '  harr agents orchestration {status|enable|disable}' '  harr agents asa status' '  harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL]' '  harr agents asa apply' ;;
+    help|-h|--help) printf '%s\n' 'Usage:' '  harr agents apply [all|codex|opencode|zcode]' '  harr agents status' '  harr agents harness {status|enable|disable}' '  harr agents orchestration {status|enable|disable}' '  harr agents asa status' '  harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL]' '  harr agents asa models' '  harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY' '  harr agents asa apply' ;;
     *) die "unknown agents command: $command (see harr help)" ;;
   esac
 }

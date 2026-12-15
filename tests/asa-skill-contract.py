@@ -254,6 +254,113 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert 'model: "account:bigmodel-individual-coding-plan/GLM-5.3"' in zcode_agent.read_text(encoding="utf-8")
     assert pin.read_text(encoding="utf-8") == "account:bigmodel-individual-coding-plan/GLM-5.3$max\n"
 
+    # Local ZCode provider metadata and the active chat rollout drive model discovery.
+    provider_config = tmp / "zcode/v2/provider_config.json"
+    provider_config.parent.mkdir(parents=True, exist_ok=True)
+    provider_config.write_text(
+        json.dumps(
+            {
+                "schemaVersion": 1,
+                "config": {
+                    "providerConfigRules": {
+                        "providerRules": [
+                            {
+                                "providerId": "new-provider",
+                                "providerName": "OpenCodeGo",
+                                "config": {
+                                    "personalModelIds": ["deepseek-v4.1-flash", "deepseek-v4-pro"],
+                                    "modelOrder": ["deepseek-v4.1-flash", "deepseek-v4-pro"],
+                                    "access": {"type": "api-key", "apiKey": "HARR_TEST_SECRET_NEVER_PRINT"},
+                                },
+                            },
+                            {
+                                "providerId": "deepseek",
+                                "providerName": "DeepSeek",
+                                "config": {"modelOrder": ["deepseek-flash", "deepseek-v4-pro"]},
+                            },
+                        ]
+                    },
+                    "modelConfigRules": {
+                        "providerModelRules": [
+                            {
+                                "providerId": "new-provider",
+                                "modelId": "deepseek-v4-pro",
+                                "config": {"enabled": True},
+                            }
+                        ]
+                    },
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    rollout = tmp / "zcode/cli/rollout/model-io-sess_test.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text(
+        json.dumps({"model": {"modelId": "deepseek-v4.1-flash", "providerId": "new-provider"}}) + "\n",
+        encoding="utf-8",
+    )
+    listed = run("models")
+    assert "Current chat model: new-provider/deepseek-v4.1-flash" in listed.stdout
+    assert "new-provider/deepseek-v4-pro" in listed.stdout
+    assert "deepseek/deepseek-v4-pro" in listed.stdout
+    assert "[current chat]" in listed.stdout
+    assert "[Asa]" in listed.stdout
+    assert "HARR_TEST_SECRET_NEVER_PRINT" not in listed.stdout + listed.stderr
+    bare_model = run("model")
+    assert "Asa ZCode model: account:bigmodel-individual-coding-plan/GLM-5.3" in bare_model.stdout
+    assert "Current provider: new-provider" in bare_model.stdout
+
+    # Shorthand resolves in the current chat provider and rerenders every artifact.
+    switched = run("model", "deepseek 4 pro")
+    assert (
+        "switched: account:bigmodel-individual-coding-plan/GLM-5.3 -> new-provider/deepseek-v4-pro"
+        in switched.stdout
+    )
+    assert "restart the ZCode session to refresh the cached asa-architect model" in switched.stdout
+    state = json.loads(state_path.read_text())
+    assert state["zcode_model"] == "new-provider/deepseek-v4-pro"
+    assert state["recent_zcode_models"] == ["account:bigmodel-individual-coding-plan/GLM-5.3"]
+    assert 'model("new-provider/deepseek-v4-pro")' in zcode_workflow.read_text(encoding="utf-8")
+    assert 'model: "new-provider/deepseek-v4-pro"' in zcode_agent.read_text(encoding="utf-8")
+    assert pin.read_text(encoding="utf-8") == "new-provider/deepseek-v4-pro$max\n"
+    listed = run("models")
+    assert "new-provider/deepseek-v4-pro (OpenCodeGo) [Asa]" in listed.stdout
+    assert "account:bigmodel-individual-coding-plan/GLM-5.3 [recent Asa]" in listed.stdout
+
+    # Current-provider preference keeps "pro" in new-provider despite deepseek/deepseek-v4-pro.
+    run("model", "pro")
+    assert json.loads(state_path.read_text())["zcode_model"] == "new-provider/deepseek-v4-pro"
+
+    # Ambiguous queries fail closed and list candidates.
+    ambiguous = run("model", "deepseek", check=False)
+    assert ambiguous.returncode != 0
+    assert "ambiguous in current provider 'new-provider'" in ambiguous.stderr + ambiguous.stdout
+    assert "new-provider/deepseek-v4.1-flash" in ambiguous.stderr + ambiguous.stdout
+    assert json.loads(state_path.read_text())["zcode_model"] == "new-provider/deepseek-v4-pro"
+
+    missing = run("model", "no-such-model", check=False)
+    assert missing.returncode != 0
+    assert "no model matching 'no-such-model'" in missing.stderr + missing.stdout
+
+    # --provider and an explicit full id both work; effort updates rerender thoughtLevel/pin.
+    run("model", "deepseek-v4-pro", "--provider", "deepseek")
+    assert json.loads(state_path.read_text())["zcode_model"] == "deepseek/deepseek-v4-pro"
+    assert pin.read_text(encoding="utf-8") == "deepseek/deepseek-v4-pro$max\n"
+    run("model", "deepseek/deepseek-flash")  # cross-provider fallback when current provider has no match
+    assert json.loads(state_path.read_text())["zcode_model"] == "deepseek/deepseek-flash"
+    run("model", "GLM 5.3")  # recent Asa history lets the previous model be restored by query
+    assert json.loads(state_path.read_text())["zcode_model"] == "account:bigmodel-individual-coding-plan/GLM-5.3"
+    run("model", "deepseek/deepseek-flash", "--effort", "high")
+    assert json.loads(state_path.read_text())["effort"] == "high"
+    assert pin.read_text(encoding="utf-8") == "deepseek/deepseek-flash$high\n"
+    assert "thoughtLevel: high" in zcode_agent.read_text(encoding="utf-8")
+
+    # Restore the pre-switch state expected by the remaining contract checks.
+    run("model", "account:bigmodel-individual-coding-plan/GLM-5.3", "--effort", "xhigh")
+    assert json.loads(state_path.read_text())["effort"] == "xhigh"
+    assert pin.read_text(encoding="utf-8") == "account:bigmodel-individual-coding-plan/GLM-5.3$max\n"
+
     # The ZCode skill variant is versioned in the repo and deployed per-host:
     # agents.sh installs SKILL.zcode.md as the zcode host's SKILL.md.
     stext = (ROOT / "common/skills/asa/SKILL.zcode.md").read_text(encoding="utf-8")
@@ -271,6 +378,7 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "never dispatch on the default" in stext
     assert "FillWorkflowHole" in stext
     assert "session-bound" in stext
+    assert "harr agents asa model" in stext
     # The primary path is the native subagent: spawn once, continue via SendMessage.
     assert "SendMessage" in stext
     assert "spawned ONCE per session" in stext

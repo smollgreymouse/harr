@@ -75,6 +75,24 @@ session tools. The configured Asa model comes from the config below:
 harr agents asa configure --zcode-model account:<plan>/GLM-5.3
 ```
 
+Quick-switch the ZCode Asa model without spelling the provider prefix or exact
+model id every time:
+
+```bash
+harr agents asa models                      # list discovered models and markers
+harr agents asa model "deepseek 4 pro"      # resolve in the current chat provider
+harr agents asa model new-provider/deepseek-v4-pro  # or pass an exact id
+harr agents asa model --provider deepseek deepseek-v4-pro
+```
+
+The resolver reads local ZCode provider/model metadata and recent session model
+ids (never secret values), prefers the provider of the active ZCode chat, and
+remembers previous Asa models for switching back. The switch updates the same
+config and rendered artifacts (`asa.json`, agent definition, workflow, and
+`asa.subagent_model` pin). ZCode caches an agent type's model for a running
+session: restart the session to refresh the native `asa-architect` definition;
+the workflow fallback pin is updated immediately.
+
 Harr does not change the model of an already-running chat. Named external
 executors use the shared `$ein` workflow when configured.
 
