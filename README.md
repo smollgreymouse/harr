@@ -63,6 +63,17 @@ harr agents orchestration disable
 harr agents asa configure --model gpt-6.2-sol --effort xhigh
 ```
 
+On OpenCode the same switch installs the OpenCode Asa skill variant and the
+managed subagent profile `~/.config/opencode/agents/asa-architect.md` with
+`mode: subagent` and its own `model: provider/model[#variant]`. OpenCode launches
+it with the `subagent` tool; the child has fresh context, runs in the background,
+and is continued with its returned `sessionID`. Configure its independent model
+with:
+
+```bash
+harr agents asa configure --opencode-model openai/gpt-6.2-sol#high
+```
+
 On ZCode the same switch installs the `$asa` skill (a ZCode-specific contract
 variant), the agent definition `~/.zcode/agents/asa-architect.md`, and the
 saved workflow `~/.zcode/workflows/asa.dwf.ts` as a fallback. The primary Asa
@@ -618,16 +629,16 @@ Linux:
 ${CODEX_HOME:-~/.codex}/
   config.toml
   AGENTS.md
-  skills/{harr,lean-ctx}/
+  skills/{harr,lean-ctx,hug,mun,handoff}/
 
 ${XDG_CONFIG_HOME:-~/.config}/opencode/
   opencode.jsonc
   AGENTS.md
-  skills/{harr,lean-ctx}/
+  skills/{harr,lean-ctx,hug,mun,handoff}/
 
 ~/.zcode/
   AGENTS.md
-  skills/{harr,lean-ctx,asa,ein,harr-workspace}/
+  skills/{harr,lean-ctx,hug,mun,handoff,asa,ein,harr-workspace}/
   agents/asa-architect.md         # when orchestration is enabled
   cli/config.json                 # Harr owns mcp.servers["lean-ctx"] only
 ```
@@ -1069,17 +1080,18 @@ The permanent policy always keeps the core token-saving rules:
 - missing exact evidence -> narrow LeanCTX read/search/glob/shell;
 - ordinary local Git operations -> exact `git ...` commands through `ctx_shell`; Git network operations -> `harr git ...`; GitLab server/API objects -> `gitlab::*` through `ctx_tools`;
 - known, non-editing uncommon LeanCTX capabilities -> `ctx_call`; never use it to discover edit/patch tools;
+- persistent memory -> known non-editing `ctx_knowledge`/`ctx_memory`/`ctx_session`/`ctx_summary`/`ctx_package` capabilities through `ctx_call` under the Harr memory workflow; `hug` owns project knowledge, `mun` owns shared/session layers, `handoff` writes file handoffs, with references revealed lazily;
 - no broad repository inventory after CodeGraph;
 - no duplicate gateway/direct investigation;
 - build/test only on explicit request.
 
 Optional service routing lines are generated only for the selected MCP set. For example, GitLab API routing does not exist when GitLab is disabled, Grafana dashboard guidance does not exist when Grafana is disabled, and Kibana investigation guidance does not exist when Kibana is disabled. Executor routing is generated separately from enabled named Ein instances; configuration alone never authorizes delegation.
 
-Codex keeps MCP-first reads through LeanCTX (`ctx_read`, `ctx_search`, `ctx_glob`), with exact ranges for behavior-sensitive evidence. OpenCode and ZCode use native Read/Grep/Glob for exact source and CodeGraph (through `ctx_tools`) for cross-file navigation. Their LeanCTX MCP processes select named Harr host profiles advertising `ctx_shell`, `ctx_tools` and `ctx_call` (archive recovery only), plus three read-only Workspace diagnostics automatically added by LeanCTX strict mode. Direct read/search/glob tools are not advertised and are therefore not mentioned as forbidden in host policies. The gateway and security boundaries are inherited from the shared config. The profile changes only the tools advertised by that host's MCP process and never changes the global profile or other agents' connections. `ctx_shell` keeps output bounded; `ctx_call(name="ctx_expand", arguments={"id":...})` retrieves archived output without requiring a directly advertised `ctx_expand` tool. Compressed/graph overviews do not prove runtime behavior: verify branches and invariants in exact native source. OpenCode keeps its direct `harr-workspace` MCP; ZCode uses the `harr workspace` CLI.
+Codex keeps MCP-first reads through LeanCTX (`ctx_read`, `ctx_search`, `ctx_glob`), with exact ranges for behavior-sensitive evidence. OpenCode and ZCode use native Read/Grep/Glob for exact source and CodeGraph (through `ctx_tools`) for cross-file navigation. Their LeanCTX MCP processes select named Harr host profiles advertising `ctx_shell`, `ctx_tools`, and `ctx_call` (archived shell recovery plus known non-editing memory capabilities `ctx_knowledge`, `ctx_memory`, `ctx_session`, `ctx_summary`, `ctx_package`), plus three read-only Workspace diagnostics automatically added by LeanCTX strict mode; strict-workspace mode keeps those memory capabilities hidden behind `ctx_call`. Direct read/search/glob tools are not advertised and are therefore not mentioned as forbidden in host policies. The gateway and security boundaries are inherited from the shared config. The profile changes only the tools advertised by that host's MCP process and never changes the global profile or other agents' connections. `ctx_shell` keeps output bounded; `ctx_call(name="ctx_expand", arguments={"id":...})` retrieves archived output without requiring a directly advertised `ctx_expand` tool. Compressed/graph overviews do not prove runtime behavior: verify branches and invariants in exact native source. OpenCode keeps its direct `harr-workspace` MCP; ZCode uses the `harr workspace` CLI.
 
-ZCode uses native Read/Grep/Glob and its editor for workspace files, and `ctx_shell` for normal CLI work; native Bash is reserved for Harr Workspace bootstrap (`harr workspace`) because Workspace authority cannot depend on LeanCTX. CodeGraph and enabled service MCPs remain behind `ctx_tools`. Archived shell output is recovered by `ctx_call` invoking `ctx_expand` with the exact returned archive id. Skill texts stay per-host, and ZCode-only contracts live in optional `SKILL.zcode.md` variants.
+ZCode uses native Read/Grep/Glob and its editor for workspace files, and `ctx_shell` for normal CLI work; native Bash is reserved for Harr Workspace bootstrap (`harr workspace`) because Workspace authority cannot depend on LeanCTX. CodeGraph and enabled service MCPs remain behind `ctx_tools`. Archived shell output is recovered by `ctx_call` invoking `ctx_expand` with the exact returned archive id; known non-editing memory capabilities use the same `ctx_call` route. Skill texts stay per-host, and host-only contracts live in optional `SKILL.<host>.md` variants.
 
-The generated policy is the **entire Harr-owned global AGENTS file**, not a block merged into old rules.
+The generated policy is the **entire Harr-owned global AGENTS file**, not a block merged into old rules. It includes the compact memory workflow for project knowledge (`hug`), shared/session layers (`mun`), `ctx_call` memory routing, and lazy reference loading.
 
 ```text
 harr agents apply

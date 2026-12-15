@@ -117,6 +117,8 @@ grep -q 'Orchestration: disabled' "${TMP}/orchestration.default"
 grep -q 'Asa model: gpt-6.2-sol' "${TMP}/orchestration.default"
 grep -q 'Asa effort: xhigh' "${TMP}/orchestration.default"
 [[ ! -e "${CODEX_HOME}/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ ! -e "${CODEX_HOME}/agents/asa-architect.toml" ]]
 ! grep -Fq "${CODEX_HOME}/skills/asa" "${XDG_CONFIG_HOME}/lean-ctx/config.toml"
 ! grep -Fq '$asa' "${CODEX_HOME}/AGENTS.md"
@@ -137,9 +139,11 @@ grep -q 'Asa ZCode model: account:zai-start-plan/GLM-5.3-Flash' "${TMP}/asa.mode
 "${ROOT}/linux/harr" agents asa model account:zai-start-plan/GLM-5.3-Flash >"${TMP}/asa.model"
 grep -q 'Asa ZCode model unchanged: account:zai-start-plan/GLM-5.3-Flash' "${TMP}/asa.model"
 
-# Explicit enable installs the Codex-only orchestration surface.
+# Explicit enable installs the orchestration surface for every host.
 "${ROOT}/linux/harr" agents orchestration enable
 [[ -f "${CODEX_HOME}/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ -f "${CODEX_HOME}/agents/asa-architect.toml" ]]
 grep -Fq "${CODEX_HOME}/skills/asa" "${XDG_CONFIG_HOME}/lean-ctx/config.toml"
 grep -q 'keep sequential implementation in the root regardless of task size' "${CODEX_HOME}/AGENTS.md"
@@ -150,7 +154,11 @@ grep -q 'root is the sole agent router' "${CODEX_HOME}/AGENTS.md"
 grep -q 'Workers never spawn/fork agents or invoke Asa themselves' "${CODEX_HOME}/AGENTS.md"
 grep -q 'must not reread or re-analyze the delegated scope' "${CODEX_HOME}/AGENTS.md"
 grep -q 'back to the SAME worker' "${CODEX_HOME}/AGENTS.md"
-! grep -Fq '$asa' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'OpenCode orchestration economy' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq '$asa' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'spawn ONCE per root conversation' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'mode: subagent' "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md"
+grep -Fq 'model: "openai/gpt-6.2-sol"' "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md"
 python3 - <<'PY_ASA'
 import os, tomllib
 from pathlib import Path
@@ -183,8 +191,10 @@ lean = tomllib.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'lean-ctx/config.tom
 assert 'ctx_tools' in lean['tools_enabled']
 assert 'ctx_read' in lean['tools_enabled']  # Codex retains the common MCP surface
 assert 'ctx_call' in lean['tools_enabled']
-assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
-assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
+for tool in ['ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']:
+    assert tool in lean['tools_enabled'], tool
+assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
+assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
 print(json.dumps({'tools_enabled': lean['tools_enabled'], 'gateway': lean['gateway']}, sort_keys=True))
 PY_LEANCTX_SURFACE
 
@@ -213,12 +223,15 @@ grep -q 'OLD ZCODE POLICY' "${HARR_ZCODE_HOME}/AGENTS.md"
 [[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/lean-ctx" ]]
 [[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/harr-workspace" ]]
 [[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/ein" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 python3 - <<'PY_HARNESS_ASA_PATH'
 import os, tomllib
 from pathlib import Path
 lean = tomllib.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'lean-ctx/config.toml').read_text())
 assert lean['allow_paths'] == [
     str(Path(os.environ['CODEX_HOME']) / 'skills/asa'),
+    str(Path(os.environ['XDG_CONFIG_HOME']) / 'opencode/skills/asa'),
     str(Path(os.environ['HARR_ZCODE_HOME']) / 'skills/asa'),
 ]
 PY_HARNESS_ASA_PATH
@@ -234,8 +247,10 @@ lean = tomllib.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'lean-ctx/config.tom
 assert 'ctx_tools' in lean['tools_enabled']
 assert 'ctx_read' in lean['tools_enabled']  # Codex retains the common MCP surface
 assert 'ctx_call' in lean['tools_enabled']
-assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
-assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
+for tool in ['ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']:
+    assert tool in lean['tools_enabled'], tool
+assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
+assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
 print(json.dumps({'tools_enabled': lean['tools_enabled'], 'gateway': lean['gateway']}, sort_keys=True))
 PY_LEANCTX_SURFACE
 cmp "${TMP}/leanctx-surface.before" "${TMP}/leanctx-surface.after"
@@ -243,12 +258,16 @@ cmp "${TMP}/leanctx-surface.before" "${TMP}/leanctx-surface.after"
 # Asa itself remains fully operable while the Harr harness is off.
 "${ROOT}/linux/harr" agents orchestration disable
 [[ ! -e "${CODEX_HOME}/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ ! -e "${CODEX_HOME}/agents/asa-architect.toml" ]]
 [[ ! -e "${HARR_ZCODE_HOME}/skills/asa" ]]
 [[ ! -e "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts" ]]
 grep -q 'OLD CODEX POLICY' "${CODEX_HOME}/AGENTS.md"
 "${ROOT}/linux/harr" agents orchestration enable
 [[ -f "${CODEX_HOME}/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/skills/asa/SKILL.md" ]]
+[[ -f "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ -f "${CODEX_HOME}/agents/asa-architect.toml" ]]
 grep -q 'OLD CODEX POLICY' "${CODEX_HOME}/AGENTS.md"
 grep -Fq "${CODEX_HOME}/skills/asa" "${XDG_CONFIG_HOME}/lean-ctx/config.toml"
@@ -296,6 +315,8 @@ awk '$1 == "opencode" { found=1; if ($7 != "managed") exit 1 } END { if (!found)
 # Explicit disable removes only the new orchestration feature and persists.
 "${ROOT}/linux/harr" agents orchestration disable
 [[ ! -e "${CODEX_HOME}/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/skills/asa" ]]
+[[ ! -e "${XDG_CONFIG_HOME}/opencode/agents/asa-architect.md" ]]
 [[ ! -e "${CODEX_HOME}/agents/asa-architect.toml" ]]
 [[ ! -e "${HARR_ZCODE_HOME}/skills/asa" ]]
 [[ ! -e "${HARR_ZCODE_HOME}/workflows/asa.dwf.ts" ]]
@@ -325,7 +346,8 @@ grep -q '`ctx_tools`' "${CODEX_HOME}/AGENTS.md"
 grep -q '`lean-ctx_ctx_tools`' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -q 'OpenCode native-first routing' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 ! grep -Fq 'Never call lean-ctx_ctx_read' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
-grep -Fq 'ctx_call solely to recover an archived shell result' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'ctx_call for archived shell recovery' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'known non-editing memory capabilities' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -q "Investigation reads/searches/globs use native host tools" "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -q 'Shell work goes through lean-ctx_ctx_shell' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 # Host-specific advertised tools and policy must agree: no nonexistent tool bans.
@@ -341,11 +363,11 @@ assert zentry['args'][-2] == 'zcode'
 assert oentry['command'][-2] == 'opencode'
 assert zentry['args'][-1] == oentry['command'][-1] == str(home / '.local/bin/lean-ctx')
 cfg = tomllib.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'lean-ctx/config.toml').read_text())
-assert cfg['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call']
-assert cfg['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call']
+assert cfg['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call','ctx_knowledge','ctx_memory','ctx_session','ctx_summary','ctx_package']
+assert cfg['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call','ctx_knowledge','ctx_memory','ctx_session','ctx_summary','ctx_package']
 for p in [Path(os.environ['HARR_ZCODE_HOME']) / 'AGENTS.md', Path(os.environ['XDG_CONFIG_HOME']) / 'opencode/AGENTS.md']:
     text = p.read_text()
-    assert 'ctx_call solely to recover an archived shell result' in text
+    assert 'ctx_call for archived shell recovery' in text
     assert 'Never call' not in '\n'.join(line for line in text.splitlines() if 'ctx_read' in line or 'ctx_search' in line or 'ctx_glob' in line)
 PY_MCP_HOSTS
 ! grep -q 'Investigation uses MCP; editing uses the native host editor' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
@@ -768,6 +790,7 @@ assert asa == {
     'model': 'gpt-6-luna',
     'effort': 'high',
     'zcode_model': 'account:zai-start-plan/GLM-5.3-Flash',
+    'opencode_model': 'openai/gpt-6.2-sol',
 }
 PY
 

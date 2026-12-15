@@ -107,7 +107,7 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
     if ($openLeanCommand.Count -ne 4 -or $openLeanCommand[2] -ne 'opencode' -or $openLeanCommand[3] -ne $leanCommand -or -not $openLeanCommand[1].EndsWith('leanctx-mcp-host.py')) {
         throw "Wrong OpenCode profiled LeanCTX command: $($openLeanCommand -join ' ')"
     }
-    if ($openAgents -match 'Never call lean-ctx_ctx_read' -or $openAgents -notmatch 'ctx_call solely to recover an archived shell result') { throw 'OpenCode policy does not match its MCP surface' }
+    if ($openAgents -match 'Never call lean-ctx_ctx_read' -or $openAgents -notmatch 'ctx_call for archived shell recovery') { throw 'OpenCode policy does not match its MCP surface' }
     $parsedLean = Get-Content -Raw (Join-Path $ConfigDir 'lean-ctx\config.toml')
     if ($parsedLean -notmatch '\[profiles\.harr-opencode\]' -or $parsedLean -notmatch '\[profiles\.harr-zcode\]') { throw 'Host-specific LeanCTX profiles missing' }
     $mcpNames = @($open.mcp.PSObject.Properties.Name)
@@ -122,7 +122,8 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
     if (Test-Path (Join-Path $CodexDir 'skills\einherjar-worker')) { throw 'Legacy Einherjar worker skill installed for Codex' }
     if (Test-Path (Join-Path $OpenCodeDir 'skills\ein')) { throw 'Disabled Ein skill installed' }
     if (Test-Path (Join-Path $CodexDir 'skills\ein')) { throw 'Disabled Ein skill installed for Codex' }
-    if (Test-Path (Join-Path $OpenCodeDir 'skills\asa')) { throw 'Asa skill must remain Codex-only' }
+    if (Test-Path (Join-Path $OpenCodeDir 'skills\asa')) { throw 'Asa skill installed while orchestration is disabled' }
+    if (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md')) { throw 'OpenCode Asa agent installed while orchestration is disabled' }
     if (Test-Path (Join-Path $CodexDir 'skills\asa')) { throw 'Default-off Codex Asa skill installed' }
     if (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml')) { throw 'Default-off Codex Asa architect role installed' }
     if ($codexAgents -match '\$gigacode-executor') { throw 'Disabled GigaCode routing leaked into Codex policy' }
@@ -157,6 +158,8 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
     $codexAgents = Get-Content -Raw (Join-Path $CodexDir 'AGENTS.md')
     if ($codexAgents -notmatch 'root is the sole agent router' -or $codexAgents -notmatch '\$asa') { throw 'Explicit orchestration enable did not apply Codex routing' }
     if (-not (Test-Path (Join-Path $CodexDir 'skills\asa\SKILL.md'))) { throw 'Explicit orchestration enable did not install Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'skills\asa\SKILL.md'))) { throw 'Explicit orchestration enable did not install OpenCode Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md'))) { throw 'Explicit orchestration enable did not install OpenCode Asa agent' }
     if (-not (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml'))) { throw 'Explicit orchestration enable did not install Asa role' }
     $leanText = Get-Content -Raw (Join-Path $ConfigDir 'lean-ctx\config.toml')
     $asaLeanPath = (Join-Path $CodexDir 'skills\asa').Replace('\', '\\')
@@ -180,6 +183,8 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
         if (Test-Path $path) { throw "Harness disable left general Harr agent artifact: $path" }
     }
     if (-not (Test-Path (Join-Path $CodexDir 'skills\asa\SKILL.md'))) { throw 'Harness disable incorrectly removed orthogonal Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'skills\asa\SKILL.md'))) { throw 'Harness disable incorrectly removed OpenCode Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md'))) { throw 'Harness disable incorrectly removed OpenCode Asa agent' }
     if (-not (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml'))) { throw 'Harness disable incorrectly removed orthogonal Asa role' }
     $leanText = Get-Content -Raw (Join-Path $ConfigDir 'lean-ctx\config.toml')
     if ($leanText -match 'skills[\\/](harr|lean-ctx|ein)') { throw 'Harness disable left general agent skill allow-paths in LeanCTX' }
@@ -187,10 +192,14 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
 
     & $installedHarr agents orchestration disable
     if (Test-Path (Join-Path $CodexDir 'skills\asa')) { throw 'Orchestration disable while harness-off left Asa skill' }
+    if (Test-Path (Join-Path $OpenCodeDir 'skills\asa')) { throw 'Orchestration disable while harness-off left OpenCode Asa skill' }
+    if (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md')) { throw 'Orchestration disable while harness-off left OpenCode Asa agent' }
     if (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml')) { throw 'Orchestration disable while harness-off left Asa role' }
     if ((Get-Content -Raw (Join-Path $CodexDir 'AGENTS.md')) -ne $before.CodexAgents) { throw 'Orchestration toggle while harness-off changed restored Codex policy' }
     & $installedHarr agents orchestration enable
     if (-not (Test-Path (Join-Path $CodexDir 'skills\asa\SKILL.md'))) { throw 'Orchestration enable while harness-off did not restore Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'skills\asa\SKILL.md'))) { throw 'Orchestration enable while harness-off did not restore OpenCode Asa skill' }
+    if (-not (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md'))) { throw 'Orchestration enable while harness-off did not restore OpenCode Asa agent' }
     if (-not (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml'))) { throw 'Orchestration enable while harness-off did not restore Asa role' }
     if ((Get-Content -Raw (Join-Path $CodexDir 'AGENTS.md')) -ne $before.CodexAgents) { throw 'Orchestration enable while harness-off changed restored Codex policy' }
 
@@ -212,6 +221,8 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
     $codexAgents = Get-Content -Raw (Join-Path $CodexDir 'AGENTS.md')
     if ($codexAgents -match '\$asa') { throw 'Explicit orchestration disable left Asa routing' }
     if (Test-Path (Join-Path $CodexDir 'skills\asa')) { throw 'Explicit orchestration disable left Asa skill' }
+    if (Test-Path (Join-Path $OpenCodeDir 'skills\asa')) { throw 'Explicit orchestration disable left OpenCode Asa skill' }
+    if (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md')) { throw 'Explicit orchestration disable left OpenCode Asa agent' }
     if (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml')) { throw 'Explicit orchestration disable left Asa role' }
     $leanText = Get-Content -Raw (Join-Path $ConfigDir 'lean-ctx\config.toml')
     if ($leanText.Contains($asaLeanPath)) { throw 'Explicit orchestration disable left Asa LeanCTX allow-path' }
@@ -234,6 +245,8 @@ if (-not $runtimeSource.Contains("LeanBuild = '3.11.0-harr-unified.10'")) { thro
     if (-not (Test-Path (Join-Path $OpenCodeDir 'commands\custom.md'))) { throw 'Unrelated command disappeared after rollback' }
     if (-not (Test-Path (Join-Path $OpenCodeDir 'skills\external\SKILL.md'))) { throw 'Unrelated skill disappeared after rollback' }
     if (Test-Path (Join-Path $CodexDir 'skills\asa')) { throw 'Codex Asa skill survived rollback' }
+    if (Test-Path (Join-Path $OpenCodeDir 'skills\asa')) { throw 'OpenCode Asa skill survived rollback' }
+    if (Test-Path (Join-Path $OpenCodeDir 'agents\asa-architect.md')) { throw 'OpenCode Asa agent survived rollback' }
     if (Test-Path (Join-Path $CodexDir 'skills\ein')) { throw 'Codex Ein skill survived rollback' }
     if (Test-Path (Join-Path $CodexDir 'agents\asa-architect.toml')) { throw 'Codex Asa role survived rollback' }
     if (Test-Path (Join-Path $OpenCodeDir 'skills\ein')) { throw 'OpenCode Ein skill survived rollback' }

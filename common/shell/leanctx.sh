@@ -37,7 +37,7 @@ cmd_leanctx_apply() {
     allow_args+=(--allow-path "${zcode_skills}/lean-ctx" --allow-path "${zcode_skills}/ein")
   fi
   if orchestration_enabled; then
-    allow_args+=(--allow-path "${codex_skills}/asa" --allow-path "${zcode_skills}/asa")
+    allow_args+=(--allow-path "${codex_skills}/asa" --allow-path "${opencode_skills}/asa" --allow-path "${zcode_skills}/asa")
   fi
   if (( ${#allow_args[@]} )); then
     mcp_manager render-leanctx \

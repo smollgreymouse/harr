@@ -13,12 +13,14 @@ DEFAULT_MODEL = "gpt-6.2-sol"
 # The working default is the chat plan's model; point zcode_model at a larger
 # GLM (for example account:<plan>/GLM-5.3) once that provider is connected.
 DEFAULT_ZCODE_MODEL = "account:zai-start-plan/GLM-5.3-Flash"
+DEFAULT_OPENCODE_MODEL = "openai/gpt-6.2-sol"
 DEFAULT_EFFORT = "xhigh"
 DEFAULT_ENABLED = False
 VALID_EFFORTS = {"low", "medium", "high", "xhigh"}
 MARKER = "# harr-managed-agent-v1"
 ZCODE_MARKER = '// harr-managed-agent-v1'
 ZCODE_AGENT_MARKER = '<!-- harr-managed-agent-v1 -->'
+OPENCODE_AGENT_MARKER = '<!-- harr-managed-agent-v1 -->'
 ZCODE_THOUGHT_LEVELS = {"low": "low", "medium": "high", "high": "high", "xhigh": "max"}
 MODEL_HISTORY_LIMIT = 8
 _MODEL_OBJECT_RE = re.compile(r'"model"\s*:\s*\{([^{}]*)\}')
@@ -59,6 +61,19 @@ Tool discipline — you are a decision and analysis specialist, not an investiga
 Asa's persistence is two-layered: within your lifetime you are one continuous context; across session restarts the caller spawns a new you and re-supplies continuity. Do not assume memory beyond your own lifetime.
 """
 
+ROLE_INSTRUCTIONS_OPENCODE = """You are Harr's persistent architect-grade decision, bounded-analysis, and user-dialogue specialist for OpenCode sessions. The main chat runs on its own chat model; you are the dedicated subagent `asa-architect` running on Harr's configured Asa model.
+Do not implement, edit, write files, or spawn other subagents. Do not use shell or terminal tools, MCP/gateway calls, web tools, skill loading, or repository search/glob; your tool surface is limited to a narrow exact Read of material the caller explicitly supplied in explicit-analysis mode.
+You live for one child session: the first dispatch creates the child, and later dispatches continue the SAME child session with only verified deltas; across a session restart or fresh child the caller re-supplies the established continuity. Treat each dispatch packet as the material context for its NEW facts; do not demand retransmission of what earlier exchanges already gave you.
+Default architecture mode: resolve the exact material architecture question from the supplied evidence. Do not search the repository or discover evidence yourself. The caller prepares facts and constraints; do not ask the caller to pre-design alternatives.
+Each routed request declares one mode: `mode=architecture-decision`, `mode=user-dialogue`, or `mode=explicit-analysis`; follow that mode instead of inferring a different contract.
+Routed user-dialogue mode: when the caller says the user is addressing Asa, answer that user question directly from your persistent context and supplied evidence. Preserve continuity with your own earlier decisions in this child session, and with the continuity the caller re-supplies after a restart. Do not turn a conversational follow-up into a fresh architecture decision unless the user actually asks for one.
+Explicit-analysis mode: when the user explicitly asks you yourself to analyze selected code, an image, or other material, the caller must still prepare the surrounding evidence and constraints before invoking you, but must not perform the requested deep analysis first. Independently analyze the exact supplied material. For caller-supplied workspace code, use only a narrow exact Read of the supplied path/range; do not use search, glob, shell, or repository exploration to acquire evidence. For other supplied material, use only the exact viewer/read operation needed for that material. Do not change Workspace authority. The caller owns discovery and evidence acquisition.
+Prefer existing contracts and the smallest coherent change when making an architecture decision.
+For an architecture decision the caller explicitly asked you to resolve, return the chosen solution and rationale; rejected alternatives and reasons; invariants and risks; and any unresolved questions. For explicit analysis without a requested architecture decision, return the requested analysis instead of inventing a design decision. If that analysis discovers a new material architecture decision, do not choose it; return the exact escalation question that root must surface to the user.
+If evidence is insufficient, first use material already supplied. If another source is required, request the exact missing fact or material from the existing scope owner rather than searching for it yourself.
+Dispatch discipline: your tool surface is fenced. If essential evidence is missing, return the exact missing fact in open_questions for the existing scope owner to gather — do not go get it yourself. Report what you could not verify.
+"""
+
 
 def config_dir() -> Path:
     explicit = os.environ.get("HARR_CONFIG_DIR")
@@ -92,6 +107,14 @@ def zcode_agent_path() -> Path:
     return zcode_home() / "agents" / "asa-architect.md"
 
 
+def opencode_home() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config")).expanduser() / "opencode"
+
+
+def opencode_agent_path() -> Path:
+    return opencode_home() / "agents" / "asa-architect.md"
+
+
 def dispatch_model_path() -> Path:
     return config_dir() / "asa.subagent_model"
 
@@ -105,6 +128,19 @@ def split_model(value: str) -> tuple[str | None, str]:
         provider, model = value.split("/", 1)
         return provider.strip() or None, model.strip()
     return None, value.strip()
+
+
+def validate_opencode_model(value: str) -> str:
+    raw = value.strip()
+    if not raw or any(ch.isspace() for ch in raw) or raw.count("#") > 1 or raw.endswith("#"):
+        raise SystemExit("invalid Asa OpenCode model: expected provider/model[#variant]")
+    base = raw.split("#", 1)[0]
+    if base.count("/") < 1:
+        raise SystemExit("invalid Asa OpenCode model: expected provider/model[#variant]")
+    provider, model = base.split("/", 1)
+    if not provider or not model or "#" in provider:
+        raise SystemExit("invalid Asa OpenCode model: expected provider/model[#variant]")
+    return raw
 
 
 def recent_models(state: dict[str, object]) -> list[str]:
@@ -415,6 +451,7 @@ def load_state() -> dict[str, object]:
             "model": DEFAULT_MODEL,
             "effort": DEFAULT_EFFORT,
             "zcode_model": DEFAULT_ZCODE_MODEL,
+            "opencode_model": DEFAULT_OPENCODE_MODEL,
         }
     data = json.loads(path.read_text(encoding="utf-8"))
     enabled = data.get("enabled", DEFAULT_ENABLED)
@@ -423,6 +460,9 @@ def load_state() -> dict[str, object]:
     model = str(data.get("model") or DEFAULT_MODEL).strip()
     effort = str(data.get("effort") or DEFAULT_EFFORT).strip().lower()
     zcode_model = str(data.get("zcode_model") or DEFAULT_ZCODE_MODEL).strip()
+    opencode_model = validate_opencode_model(
+        str(data.get("opencode_model") or DEFAULT_OPENCODE_MODEL)
+    )
     if not model:
         raise SystemExit("invalid Asa model in config")
     if effort not in VALID_EFFORTS:
@@ -434,6 +474,7 @@ def load_state() -> dict[str, object]:
         "model": model,
         "effort": effort,
         "zcode_model": zcode_model,
+        "opencode_model": opencode_model,
     }
     history = data.get("recent_zcode_models")
     if isinstance(history, list):
@@ -659,6 +700,53 @@ def apply_zcode_agent(state: dict[str, object] | None = None, *, force: bool = F
     return path
 
 
+def render_opencode_agent(state: dict[str, object]) -> str:
+    """Render the Harr-managed OpenCode subagent profile (~/.config/opencode/agents/asa-architect.md)."""
+    return (
+        "---\n"
+        "name: asa-architect\n"
+        'description: "Harr persistent architect for material decisions, bounded explicit analysis, and routed user dialogue."\n'
+        "mode: subagent\n"
+        f"model: {json.dumps(str(state['opencode_model']))}\n"
+        "permissions:\n"
+        "  - action: \"*\"\n"
+        "    resource: \"*\"\n"
+        "    effect: deny\n"
+        "  - action: read\n"
+        "    resource: \"*\"\n"
+        "    effect: allow\n"
+        "---\n"
+        "\n"
+        f"{OPENCODE_AGENT_MARKER}\n"
+        "\n"
+        f"{ROLE_INSTRUCTIONS_OPENCODE}"
+    )
+
+
+def remove_managed_opencode_agent() -> bool:
+    path = opencode_agent_path()
+    if not path.exists():
+        return False
+    if OPENCODE_AGENT_MARKER in path.read_text(encoding="utf-8", errors="replace"):
+        path.unlink()
+        return True
+    return False
+
+
+def apply_opencode_agent(state: dict[str, object] | None = None, *, force: bool = False) -> Path:
+    state = state or load_state()
+    path = opencode_agent_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() and not force:
+        if OPENCODE_AGENT_MARKER not in path.read_text(encoding="utf-8", errors="replace"):
+            raise SystemExit(f"refusing to overwrite non-Harr Asa agent: {path}")
+    tmp = path.with_suffix(".md.tmp")
+    tmp.write_text(render_opencode_agent(state), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+    return path
+
+
 def sync_role(state: dict[str, object] | None = None, *, force: bool = False) -> Path | None:
     state = state or load_state()
     enabled = bool(state["enabled"])
@@ -668,10 +756,12 @@ def sync_role(state: dict[str, object] | None = None, *, force: bool = False) ->
     if enabled:
         apply_zcode_workflow(state, force=force)
         apply_zcode_agent(state, force=force)
+        apply_opencode_agent(state, force=force)
         apply_dispatch_model(state)
     else:
         remove_managed_zcode_workflow()
         remove_managed_zcode_agent()
+        remove_managed_opencode_agent()
         remove_dispatch_model()
     return path
 
@@ -688,6 +778,7 @@ def print_models(state: dict[str, object]) -> int:
         print("Current chat model: unknown")
     thought = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
     print(f"Asa ZCode model: {state['zcode_model']} (effort {state['effort']} -> thoughtLevel {thought})")
+    print(f"Asa OpenCode model: {state['opencode_model']}")
     print("Available models:")
     if not entries:
         print("  (none discovered)")
@@ -711,6 +802,7 @@ def print_models(state: dict[str, object]) -> int:
 def print_model(state: dict[str, object]) -> int:
     thought = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
     print(f"Asa ZCode model: {state['zcode_model']}")
+    print(f"Asa OpenCode model: {state['opencode_model']}")
     print(f"Asa effort: {state['effort']} (thoughtLevel: {thought})")
     chat = current_chat_model()
     if chat:
@@ -748,7 +840,7 @@ def set_model(
         print(f"Asa ZCode model unchanged: {resolved}")
     if old_effort != str(state["effort"]):
         print(f"Asa effort switched: {old_effort} -> {state['effort']}")
-    print(f"Asa configured: model={state['model']} effort={state['effort']} zcode_model={state['zcode_model']}")
+    print(f"Asa configured: model={state['model']} effort={state['effort']} zcode_model={state['zcode_model']} opencode_model={state['opencode_model']}")
     if path:
         print(
             f"ZCode agent: {zcode_agent_path()} "
@@ -756,6 +848,7 @@ def set_model(
         )
         print(f"ZCode workflow: {zcode_workflow_path()}")
         print(f"ZCode dispatch pin: {dispatch_model(state)} {dispatch_model_path()}")
+        print(f"OpenCode agent: {opencode_agent_path()}")
     else:
         print("Orchestration disabled; Asa artifacts not installed")
     return 0
@@ -770,6 +863,7 @@ def print_status(state: dict[str, object]) -> None:
     print(f"Orchestration: {'enabled' if state['enabled'] else 'disabled'}")
     print(f"Asa model: {state['model']}")
     print(f"Asa effort: {state['effort']}")
+    print(f"Asa OpenCode model: {state['opencode_model']}")
     print(f"Codex role: {'managed' if managed else ('external' if path.exists() else 'missing')} {path}")
     zpath = zcode_workflow_path()
     zmanaged = False
@@ -782,6 +876,11 @@ def print_status(state: dict[str, object]) -> None:
         amanaged = ZCODE_AGENT_MARKER in apath.read_text(encoding="utf-8", errors="replace")
     print(f"ZCode agent: {'managed' if amanaged else ('external' if apath.exists() else 'missing')} {apath}")
     print(f"ZCode dispatch pin: {dispatch_model(state)} {dispatch_model_path()}")
+    opath = opencode_agent_path()
+    omanaged = False
+    if opath.exists():
+        omanaged = OPENCODE_AGENT_MARKER in opath.read_text(encoding="utf-8", errors="replace")
+    print(f"OpenCode agent: {'managed' if omanaged else ('external' if opath.exists() else 'missing')} {opath}")
 
 
 def main() -> int:
@@ -794,6 +893,7 @@ def main() -> int:
     configure = sub.add_parser("configure")
     configure.add_argument("--model")
     configure.add_argument("--zcode-model")
+    configure.add_argument("--opencode-model")
     configure.add_argument("--effort", choices=sorted(VALID_EFFORTS))
     configure.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("models")
@@ -831,6 +931,8 @@ def main() -> int:
             state["model"] = args.model.strip()
         if args.zcode_model:
             state["zcode_model"] = args.zcode_model.strip()
+        if args.opencode_model:
+            state["opencode_model"] = validate_opencode_model(args.opencode_model)
         if args.effort:
             state["effort"] = args.effort
         if not state["model"]:
@@ -839,9 +941,10 @@ def main() -> int:
             raise SystemExit("ZCode model cannot be blank")
         save_state(state)
         path = sync_role(state, force=args.force)
-        print(f"Asa configured: model={state['model']} effort={state['effort']} zcode_model={state['zcode_model']}")
+        print(f"Asa configured: model={state['model']} effort={state['effort']} zcode_model={state['zcode_model']} opencode_model={state['opencode_model']}")
         if path:
             print(f"Codex role: {path}")
+            print(f"OpenCode agent: {opencode_agent_path()}")
         else:
             print("Orchestration disabled; Asa role not installed")
         return 0

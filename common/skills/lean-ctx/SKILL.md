@@ -31,7 +31,7 @@ Direct Harr profile:
 - `ctx_tools`
 - `ctx_call`
 
-Use `ctx_call` only for a known, non-editing uncommon capability; do not use it to discover edit/patch tools. Editing stays native; `ctx_edit`/`ctx_patch` are disabled.
+Strict-workspace mode advertises only these direct tools; memory capabilities (`ctx_knowledge`, `ctx_memory`, `ctx_session`, `ctx_summary`, `ctx_package`) are configured for LeanCTX but stay hidden behind `ctx_call`. Use `ctx_call` for archived shell recovery and those known non-editing memory capabilities; do not use it to discover edit/patch tools. Editing stays native; `ctx_edit`/`ctx_patch` are disabled. The memory capabilities back the Harr `hug`/`mun` skills; follow the Harr memory workflow in the global policy and reveal detailed skill references lazily.
 
 Investigation routing:
 

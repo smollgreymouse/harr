@@ -44,6 +44,12 @@ def request(binary: Path, config_dir: Path, host: str) -> tuple[str, set[str], s
                 "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             }},
         }},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {
+            "name": "ctx_call",
+            "arguments": {"name": "ctx_knowledge", "arguments": {
+                "action": "status",
+            }},
+        }},
     ]
     proc = subprocess.run(
         cmd, input="\n".join(json.dumps(m) for m in messages) + "\n",
@@ -60,7 +66,12 @@ def request(binary: Path, config_dir: Path, host: str) -> tuple[str, set[str], s
     names = {tool["name"] for tool in replies[2]["result"]["tools"]}
     if "result" not in replies[3]:
         raise AssertionError(f"{host}: ctx_call returned a JSON-RPC error: {replies[3]}")
+    if "result" not in replies[4]:
+        raise AssertionError(f"{host}: ctx_call memory dispatch returned a JSON-RPC error: {replies[4]}")
     recovery_text = " ".join(c.get("text", "") for c in replies[3]["result"]["content"])
+    memory_text = " ".join(c.get("text", "") for c in replies[4]["result"]["content"])
+    if "knowledge" not in memory_text.lower():
+        raise AssertionError(f"{host}: ctx_call memory dispatch returned unexpected output: {memory_text}")
     return host, names, recovery_text
 
 
@@ -124,13 +135,15 @@ def main() -> None:
                 )
             )
     codex, _ = results["codex"]
-    assert {"ctx_read", "ctx_search", "ctx_glob", "ctx_shell", "ctx_tools"}.issubset(codex), codex
+    memory_tools = {"ctx_knowledge", "ctx_memory", "ctx_session", "ctx_summary", "ctx_package"}
+    assert {"ctx_read", "ctx_search", "ctx_glob", "ctx_shell", "ctx_tools"} <= codex, codex
+    assert memory_tools.isdisjoint(codex), codex
     for host in ["opencode", "zcode"]:
         names, recovery = results[host]
-        assert {"ctx_shell", "ctx_tools", "ctx_call"}.issubset(names), (host, names)
-        assert names.isdisjoint({"ctx_read", "ctx_search", "ctx_glob", "ctx_expand"}), (host, names)
+        assert {"ctx_shell", "ctx_tools", "ctx_call"} <= names, (host, names)
+        assert names.isdisjoint({"ctx_read", "ctx_search", "ctx_glob", "ctx_expand"} | memory_tools), (host, names)
         assert "not found or expired" in recovery, (host, recovery)
-        print(f"{host}: {sorted(names)}; ctx_call→ctx_expand dispatch OK")
+        print(f"{host}: {sorted(names)}; ctx_call→ctx_expand + ctx_knowledge memory dispatch OK")
     print(f"codex: {sorted(codex)}; shared config, independent MCP surfaces OK")
 
 

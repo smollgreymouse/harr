@@ -19,7 +19,7 @@ harr agents apply [all|codex|opencode|zcode]
 harr agents harness {status|enable|disable}
 harr agents orchestration {status|enable|disable}
 harr agents asa status
-harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL]
+harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL] [--opencode-model PROVIDER/MODEL[#VARIANT]]
 harr agents asa models
 harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY
 harr mcp available

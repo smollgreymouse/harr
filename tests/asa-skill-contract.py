@@ -109,6 +109,16 @@ assert "without broadening into repository discovery" in host
 assert "root asks the user before continuing the SAME Asa" in host
 assert "explicit project path" not in host
 
+opencode_host = (ROOT / "common/hosts/opencode.env").read_text(encoding="utf-8")
+assert "OpenCode orchestration economy" in opencode_host
+assert "persistent OpenCode subagent" in opencode_host
+assert "sessionID" in opencode_host
+assert "spawn ONCE per root conversation" in opencode_host
+assert "mode=architecture-decision" in opencode_host
+assert "mode=user-dialogue" in opencode_host
+assert "mode=explicit-analysis" in opencode_host
+assert "asa-architect" in opencode_host
+
 meta = META.read_text(encoding="utf-8")
 assert "allow_implicit_invocation: true" in meta
 
@@ -117,6 +127,7 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     env = os.environ.copy()
     env["HARR_CONFIG_DIR"] = str(tmp / "config")
     env["CODEX_HOME"] = str(tmp / "codex")
+    env["XDG_CONFIG_HOME"] = str(tmp / "config-home")
 
     def run(*args, check=True):
         return subprocess.run(
@@ -142,6 +153,7 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
         "model": "gpt-6-luna",
         "effort": "high",
         "zcode_model": "account:zai-start-plan/GLM-5.3-Flash",
+        "opencode_model": "openai/gpt-6.2-sol",
     }
 
     # Explicit enable + sync installs the configured role.
@@ -196,6 +208,26 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "refusing to overwrite non-Harr Asa role" in failed.stderr + failed.stdout
     run("sync", "--force")
     assert role.read_text(encoding="utf-8").startswith("# harr-managed-agent-v1\n")
+
+    # The same sync installs the managed OpenCode subagent profile on its own model.
+    opencode_agent = tmp / "config-home/opencode/agents/asa-architect.md"
+    assert opencode_agent.exists()
+    otext = opencode_agent.read_text(encoding="utf-8")
+    assert otext.startswith("---\nname: asa-architect\n")
+    assert "mode: subagent" in otext
+    assert 'model: "openai/gpt-6.2-sol"' in otext
+    assert "effect: deny" in otext and "action: read" in otext
+    assert "<!-- harr-managed-agent-v1 -->" in otext
+    assert "For OpenCode sessions" not in otext
+    assert "for OpenCode sessions" in otext
+    assert "persistent OpenCode subagent" not in otext
+    assert "narrow exact Read" in otext
+    run("configure", "--opencode-model", "new-provider/deepseek-v4-pro#high")
+    assert json.loads(state_path.read_text())["opencode_model"] == "new-provider/deepseek-v4-pro#high"
+    assert 'model: "new-provider/deepseek-v4-pro#high"' in opencode_agent.read_text(encoding="utf-8")
+    invalid_opencode = run("configure", "--opencode-model", "missing-provider", check=False)
+    assert invalid_opencode.returncode != 0
+    assert "invalid Asa OpenCode model" in invalid_opencode.stderr + invalid_opencode.stdout
 
     # The same sync installs the managed ZCode Asa saved workflow.
     zcode_workflow = tmp / "zcode/workflows/asa.dwf.ts"
@@ -388,6 +420,21 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     assert "verbatim" in stext
     assert "fixed config artifact" in stext
     assert "SKILL.${agent}.md" in (ROOT / "common/shell/agents.sh").read_text(encoding="utf-8")
+    otext = (ROOT / "common/skills/asa/SKILL.opencode.md").read_text(encoding="utf-8")
+    assert "harr-managed-skill-v1" in otext
+    assert "`subagent`" in otext
+    assert "sessionID" in otext
+    assert "opencode_model" in otext
+    assert "asa-architect" in otext
+    assert "mode=architecture-decision" in otext
+    assert "mode=user-dialogue" in otext
+    assert "mode=explicit-analysis" in otext
+    assert "compact verified evidence packet" in otext
+    assert "never override the model per call" in otext
+    assert "spawn a speculative replacement Asa" in otext
+    assert "persistent OpenCode subagent" in otext
+    assert "spawn_agent" not in otext and "fork_turns" not in otext
+    assert "SendMessage" not in otext
     # The host gaps behind the interim packet contract are tracked as requirements.
     ftext = (ROOT / "docs/zcode-host-feature-requests.md").read_text(encoding="utf-8")
     assert "read-only session tools" in ftext
@@ -410,18 +457,29 @@ with tempfile.TemporaryDirectory(prefix="harr-asa-contract-") as raw:
     run("sync", "--force")
     assert "<!-- harr-managed-agent-v1 -->" in zcode_agent.read_text(encoding="utf-8")
 
+    # Non-Harr OpenCode agent profile remains fail-closed unless an owning caller forces takeover.
+    opencode_agent.write_text("---\nname: external\n---\n", encoding="utf-8")
+    failed = run("sync", check=False)
+    assert failed.returncode != 0
+    assert "refusing to overwrite non-Harr Asa agent" in failed.stderr + failed.stdout
+    run("sync", "--force")
+    assert "<!-- harr-managed-agent-v1 -->" in opencode_agent.read_text(encoding="utf-8")
+
     # Explicit disable removes only the Harr-managed role/workflow and remains disabled after sync.
     run("disable")
     run("sync")
     assert not role.exists()
     assert not zcode_workflow.exists()
     assert not zcode_agent.exists()
+    assert not opencode_agent.exists()
     status = run("status").stdout
     assert "Orchestration: disabled" in status
     assert "Asa model: gpt-6-luna" in status
     assert "Asa effort: xhigh" in status
+    assert "Asa OpenCode model: new-provider/deepseek-v4-pro#high" in status
     assert "ZCode workflow: missing" in status
     assert "ZCode agent: missing" in status
+    assert "OpenCode agent: missing" in status
     assert run("enabled", check=False).returncode == 1
 
 print("Orchestration/Asa opt-in contract: PASS")

@@ -29,7 +29,10 @@ def load(name: str, path: Path):
 manager = load("harr_mcp_manager_overlay_host_test", ROOT / "common/mcp/manager.py")
 import project_overlay as overlay
 
-EXPECTED_HOST_TOOLS = ["ctx_shell", "ctx_tools", "ctx_call"]
+EXPECTED_HOST_TOOLS = [
+    "ctx_shell", "ctx_tools", "ctx_call",
+    "ctx_knowledge", "ctx_memory", "ctx_session", "ctx_summary", "ctx_package",
+]
 
 
 def mcp_tools(binary: Path, config_dir: Path, host: str) -> set[str]:
@@ -131,11 +134,13 @@ with tempfile.TemporaryDirectory(prefix="harr-host-project-overlay-") as raw:
                     ["codex", "opencode", "zcode"],
                 ),
             ))
-        assert {"ctx_read", "ctx_search", "ctx_glob", "ctx_shell", "ctx_tools"}.issubset(results["codex"])
+        memory_tools = {"ctx_knowledge", "ctx_memory", "ctx_session", "ctx_summary", "ctx_package"}
+        assert {"ctx_read", "ctx_search", "ctx_glob", "ctx_shell", "ctx_tools"} <= results["codex"]
+        assert memory_tools.isdisjoint(results["codex"]), results["codex"]
         for host in ("opencode", "zcode"):
             tools = results[host]
-            assert {"ctx_shell", "ctx_tools", "ctx_call"}.issubset(tools), (host, tools)
-            assert tools.isdisjoint({"ctx_read", "ctx_search", "ctx_glob", "ctx_expand"}), (host, tools)
+            assert {"ctx_shell", "ctx_tools", "ctx_call"} <= tools, (host, tools)
+            assert tools.isdisjoint({"ctx_read", "ctx_search", "ctx_glob", "ctx_expand"} | memory_tools), (host, tools)
         print("runtime host surfaces on project session config: PASS")
 
 print("project overlay preserves host-specific LeanCTX profiles: PASS")
