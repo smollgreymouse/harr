@@ -29,10 +29,7 @@ def load(name: str, path: Path):
 manager = load("harr_mcp_manager_overlay_host_test", ROOT / "common/mcp/manager.py")
 import project_overlay as overlay
 
-EXPECTED_HOST_TOOLS = [
-    "ctx_shell", "ctx_tools", "ctx_call",
-    "ctx_knowledge", "ctx_memory", "ctx_session", "ctx_summary", "ctx_package",
-]
+EXPECTED_HOST_TOOLS = ["ctx_shell", "ctx_tools", "ctx_call"]
 
 
 def mcp_tools(binary: Path, config_dir: Path, host: str) -> set[str]:

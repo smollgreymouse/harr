@@ -192,9 +192,9 @@ assert 'ctx_tools' in lean['tools_enabled']
 assert 'ctx_read' in lean['tools_enabled']  # Codex retains the common MCP surface
 assert 'ctx_call' in lean['tools_enabled']
 for tool in ['ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']:
-    assert tool in lean['tools_enabled'], tool
-assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
-assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
+    assert tool not in lean['tools_enabled'], tool
+assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
+assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
 print(json.dumps({'tools_enabled': lean['tools_enabled'], 'gateway': lean['gateway']}, sort_keys=True))
 PY_LEANCTX_SURFACE
 
@@ -248,9 +248,9 @@ assert 'ctx_tools' in lean['tools_enabled']
 assert 'ctx_read' in lean['tools_enabled']  # Codex retains the common MCP surface
 assert 'ctx_call' in lean['tools_enabled']
 for tool in ['ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']:
-    assert tool in lean['tools_enabled'], tool
-assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
-assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call', 'ctx_knowledge', 'ctx_memory', 'ctx_session', 'ctx_summary', 'ctx_package']
+    assert tool not in lean['tools_enabled'], tool
+assert lean['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
+assert lean['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell', 'ctx_tools', 'ctx_call']
 print(json.dumps({'tools_enabled': lean['tools_enabled'], 'gateway': lean['gateway']}, sort_keys=True))
 PY_LEANCTX_SURFACE
 cmp "${TMP}/leanctx-surface.before" "${TMP}/leanctx-surface.after"
@@ -363,8 +363,8 @@ assert zentry['args'][-2] == 'zcode'
 assert oentry['command'][-2] == 'opencode'
 assert zentry['args'][-1] == oentry['command'][-1] == str(home / '.local/bin/lean-ctx')
 cfg = tomllib.loads((Path(os.environ['XDG_CONFIG_HOME']) / 'lean-ctx/config.toml').read_text())
-assert cfg['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call','ctx_knowledge','ctx_memory','ctx_session','ctx_summary','ctx_package']
-assert cfg['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call','ctx_knowledge','ctx_memory','ctx_session','ctx_summary','ctx_package']
+assert cfg['profiles']['harr-zcode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call']
+assert cfg['profiles']['harr-opencode']['tools_enabled'] == ['ctx_shell','ctx_tools','ctx_call']
 for p in [Path(os.environ['HARR_ZCODE_HOME']) / 'AGENTS.md', Path(os.environ['XDG_CONFIG_HOME']) / 'opencode/AGENTS.md']:
     text = p.read_text()
     assert 'ctx_call for archived shell recovery' in text

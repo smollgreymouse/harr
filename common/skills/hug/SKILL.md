@@ -6,11 +6,11 @@ description: Harr project knowledge memory via LeanCTX ctx_knowledge — recall,
 
 # hug — project knowledge (`ctx_knowledge`)
 
-Harr owns injection and policy; LeanCTX is the managed memory backend. Harr
-strict-workspace mode keeps memory capabilities hidden behind `ctx_call`. Invoke
-the known non-editing `ctx_knowledge` capability through the host's advertised
-`ctx_call` route (the tool may be host-prefixed or reached through the host's
-Code Mode execute catalog):
+Harr owns injection and policy; LeanCTX is the managed memory backend. Memory
+capabilities are deliberately not advertised in the direct surface and live
+behind `ctx_call`. Invoke the known non-editing `ctx_knowledge` capability
+through the host's advertised `ctx_call` route (the tool may be host-prefixed or
+reached through the host's Code Mode execute catalog):
 
 - OpenCode: `lean-ctx_ctx_call({name: "ctx_knowledge", arguments: {...}})`
 - ZCode: `mcp__lean-ctx__ctx_call({name: "ctx_knowledge", arguments: {...}})`
