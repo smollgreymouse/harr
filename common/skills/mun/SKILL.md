@@ -6,11 +6,12 @@ description: Harr shared and layered memory via LeanCTX — global cross-agent f
 
 # mun — shared memory and memory layers
 
-Harr owns policy and injection; LeanCTX is the managed memory backend. Harr
-strict-workspace mode keeps memory capabilities hidden behind `ctx_call`. Invoke
-the known non-editing capabilities `ctx_memory`, `ctx_session`, `ctx_summary`,
-and `ctx_package` through the host's advertised `ctx_call` route (the tool may be
-host-prefixed or reached through the host's Code Mode execute catalog):
+Harr owns policy and injection; LeanCTX is the managed memory backend. Memory
+capabilities are deliberately not advertised in the direct surface and live
+behind `ctx_call`. Invoke the known non-editing capabilities `ctx_memory`,
+`ctx_session`, `ctx_summary`, and `ctx_package` through the host's advertised
+`ctx_call` route (the tool may be host-prefixed or reached through the host's
+Code Mode execute catalog):
 
 - OpenCode: `lean-ctx_ctx_call({name: "<capability>", arguments: {...}})`
 - ZCode: `mcp__lean-ctx__ctx_call({name: "<capability>", arguments: {...}})`
