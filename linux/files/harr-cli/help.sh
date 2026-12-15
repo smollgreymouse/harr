@@ -22,6 +22,8 @@ CLI:
   harr agents orchestration {status|enable|disable}
   harr agents asa status
   harr agents asa configure [--model MODEL] [--effort EFFORT] [--zcode-model MODEL]
+  harr agents asa models
+  harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY
   harr agents asa apply
   harr secret set NAME
   harr secret status

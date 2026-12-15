@@ -6,6 +6,7 @@ import argparse
 import base64
 import json
 import os
+import re
 from pathlib import Path
 
 DEFAULT_MODEL = "gpt-6.2-sol"
@@ -19,6 +20,10 @@ MARKER = "# harr-managed-agent-v1"
 ZCODE_MARKER = '// harr-managed-agent-v1'
 ZCODE_AGENT_MARKER = '<!-- harr-managed-agent-v1 -->'
 ZCODE_THOUGHT_LEVELS = {"low": "low", "medium": "high", "high": "high", "xhigh": "max"}
+MODEL_HISTORY_LIMIT = 8
+_MODEL_OBJECT_RE = re.compile(r'"model"\s*:\s*\{([^{}]*)\}')
+_MODEL_ID_RE = re.compile(r'"modelId"\s*:\s*"([^"]+)"')
+_PROVIDER_ID_RE = re.compile(r'"providerId"\s*:\s*"([^"]+)"')
 
 ROLE_INSTRUCTIONS = """You are Harr's persistent architect-grade decision, bounded-analysis, and user-dialogue specialist.
 Do not implement, edit, or spawn agents.
@@ -91,6 +96,292 @@ def dispatch_model_path() -> Path:
     return config_dir() / "asa.subagent_model"
 
 
+def provider_config_path() -> Path:
+    return zcode_home() / "v2" / "provider_config.json"
+
+
+def split_model(value: str) -> tuple[str | None, str]:
+    if "/" in value:
+        provider, model = value.split("/", 1)
+        return provider.strip() or None, model.strip()
+    return None, value.strip()
+
+
+def recent_models(state: dict[str, object]) -> list[str]:
+    value = state.get("recent_zcode_models")
+    if not isinstance(value, list):
+        return []
+    return [item.strip() for item in value if isinstance(item, str) and item.strip()]
+
+
+def _read_text_head(path: Path, size: int = 8192) -> str:
+    try:
+        with path.open(encoding="utf-8", errors="replace") as handle:
+            return handle.read(size)
+    except OSError:
+        return ""
+
+
+def _model_pair_from_text(text: str) -> tuple[str, str] | None:
+    match = _MODEL_OBJECT_RE.search(text)
+    if not match:
+        return None
+    body = match.group(1)
+    model = _MODEL_ID_RE.search(body)
+    provider = _PROVIDER_ID_RE.search(body)
+    if model and provider:
+        return provider.group(1), model.group(1)
+    return None
+
+
+def _rollout_files() -> list[Path]:
+    directory = zcode_home() / "cli" / "rollout"
+    try:
+        files = [path for path in directory.iterdir() if path.is_file() and path.suffix == ".jsonl"]
+    except OSError:
+        return []
+    decorated: list[tuple[float, Path]] = []
+    for path in files:
+        try:
+            decorated.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    decorated.sort(key=lambda item: item[0], reverse=True)
+    return [path for _, path in decorated]
+
+
+def current_chat_model() -> tuple[str, str] | None:
+    for path in _rollout_files()[:5]:
+        pair = _model_pair_from_text(_read_text_head(path))
+        if pair:
+            return pair
+    return None
+
+
+def _append_unique(items: list[str], value: str) -> None:
+    if value not in items:
+        items.append(value)
+
+
+def load_model_catalog() -> dict[str, dict[str, object]]:
+    """Read local ZCode provider/model metadata without touching secrets."""
+    catalog: dict[str, dict[str, object]] = {}
+
+    def provider(provider_id: str, name: str = "") -> list[str]:
+        entry = catalog.setdefault(provider_id, {"name": name or provider_id, "models": []})
+        if name and entry["name"] == provider_id:
+            entry["name"] = name
+        models = entry["models"]
+        if not isinstance(models, list):
+            models = []
+            entry["models"] = models
+        return models
+
+    try:
+        loaded = json.loads(provider_config_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        loaded = {}
+    config = (
+        loaded.get("config")
+        if isinstance(loaded, dict) and isinstance(loaded.get("config"), dict)
+        else loaded
+    )
+    if isinstance(config, dict):
+        rules = config.get("providerConfigRules")
+        provider_rules = rules.get("providerRules") if isinstance(rules, dict) else None
+        if isinstance(provider_rules, list):
+            for rule in provider_rules:
+                if not isinstance(rule, dict):
+                    continue
+                provider_id = rule.get("providerId")
+                if not isinstance(provider_id, str) or not provider_id.strip():
+                    continue
+                name = rule.get("providerName")
+                models = provider(provider_id.strip(), name.strip() if isinstance(name, str) else "")
+                settings = rule.get("config")
+                if isinstance(settings, dict):
+                    for key in ("modelOrder", "personalModelIds"):
+                        values = settings.get(key)
+                        if isinstance(values, list):
+                            for value in values:
+                                if isinstance(value, str) and value.strip():
+                                    _append_unique(models, value.strip())
+        model_rules = config.get("modelConfigRules")
+        provider_model_rules = (
+            model_rules.get("providerModelRules") if isinstance(model_rules, dict) else None
+        )
+        if isinstance(provider_model_rules, list):
+            for rule in provider_model_rules:
+                if not isinstance(rule, dict):
+                    continue
+                provider_id = rule.get("providerId")
+                model_id = rule.get("modelId")
+                if not isinstance(provider_id, str) or not isinstance(model_id, str):
+                    continue
+                if not provider_id.strip() or not model_id.strip():
+                    continue
+                settings = rule.get("config")
+                if isinstance(settings, dict) and settings.get("enabled") is False:
+                    continue
+                _append_unique(provider(provider_id.strip()), model_id.strip())
+    for path in _rollout_files()[:30]:
+        pair = _model_pair_from_text(_read_text_head(path))
+        if pair:
+            _append_unique(provider(pair[0]), pair[1])
+    return catalog
+
+
+def available_models(
+    state: dict[str, object], catalog: dict[str, dict[str, object]] | None = None
+) -> list[tuple[str, str, str]]:
+    catalog = catalog if catalog is not None else load_model_catalog()
+    entries: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def add(provider_id: str, model_id: str) -> None:
+        if not provider_id or not model_id or (provider_id, model_id) in seen:
+            return
+        seen.add((provider_id, model_id))
+        info = catalog.get(provider_id)
+        name = (
+            str(info["name"])
+            if isinstance(info, dict) and isinstance(info.get("name"), str)
+            else provider_id
+        )
+        entries.append((provider_id, model_id, name))
+
+    for provider_id, info in catalog.items():
+        models = info.get("models") if isinstance(info, dict) else None
+        if isinstance(models, list):
+            for model_id in models:
+                if isinstance(model_id, str):
+                    add(provider_id, model_id)
+    for full in recent_models(state):
+        provider_id, model_id = split_model(full)
+        if provider_id and model_id:
+            add(provider_id, model_id)
+    provider_id, model_id = split_model(str(state["zcode_model"]))
+    if provider_id and model_id:
+        add(provider_id, model_id)
+    chat = current_chat_model()
+    if chat:
+        add(chat[0], chat[1])
+    return entries
+
+
+def current_provider(state: dict[str, object]) -> str | None:
+    chat = current_chat_model()
+    if chat:
+        return chat[0]
+    provider_id, _ = split_model(str(state["zcode_model"]))
+    if provider_id:
+        return provider_id
+    try:
+        loaded = json.loads(provider_config_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    config = (
+        loaded.get("config")
+        if isinstance(loaded, dict) and isinstance(loaded.get("config"), dict)
+        else loaded
+    )
+    selection = config.get("defaultModelSelection") if isinstance(config, dict) else None
+    provider_id = selection.get("providerId") if isinstance(selection, dict) else None
+    return provider_id.strip() if isinstance(provider_id, str) and provider_id.strip() else None
+
+
+def _model_tokens(value: str) -> tuple[str, ...]:
+    tokens = re.findall(r"[a-z0-9]+", value.lower())
+    return tuple(token[1:] if re.fullmatch(r"v[0-9]+", token) else token for token in tokens)
+
+
+def _match_rank(query: str, candidate: str) -> int | None:
+    q = _model_tokens(query)
+    c = _model_tokens(candidate)
+    if not q:
+        return None
+    if q == c:
+        return 0
+    if "".join(q) == "".join(c):
+        return 1
+    if len(q) < len(c) and c[-len(q):] == q:
+        return 2
+    if len(q) < len(c) and any(c[i:i + len(q)] == q for i in range(len(c) - len(q) + 1)):
+        return 3
+    if "".join(q) in "".join(c):
+        return 4
+    return None
+
+
+def _matching_models(
+    entries: list[tuple[str, str, str]], query: str, provider_id: str | None = None
+) -> list[tuple[str, str]]:
+    matches: list[tuple[int, str, str]] = []
+    for provider, model_id, _name in entries:
+        if provider_id is not None and provider != provider_id:
+            continue
+        rank = _match_rank(query, model_id)
+        if rank is not None:
+            matches.append((rank, provider, model_id))
+    if not matches:
+        return []
+    best = min(rank for rank, _, _ in matches)
+    return sorted({(provider, model_id) for rank, provider, model_id in matches if rank == best})
+
+
+def _format_choices(matches: list[tuple[str, str]]) -> str:
+    return "\n".join(f"  {provider}/{model_id}" for provider, model_id in matches)
+
+
+def resolve_model_query(
+    query: str, state: dict[str, object], *, provider: str | None = None
+) -> str:
+    raw = query.strip()
+    if not raw:
+        raise SystemExit("model cannot be blank")
+    if "/" in raw:
+        if provider:
+            raise SystemExit("use either a full provider/model id or --provider with a bare model id")
+        provider_id, model_id = split_model(raw)
+        if not provider_id or not model_id:
+            raise SystemExit(f"invalid model id: {raw}")
+        return f"{provider_id}/{model_id}"
+    entries = available_models(state)
+    if provider:
+        matches = _matching_models(entries, raw, provider)
+        if not matches:
+            choices = [f"{pid}/{mid}" for pid, mid, _ in entries if pid == provider]
+            detail = "\n" + "\n".join(f"  {choice}" for choice in choices) if choices else " none"
+            raise SystemExit(f"no model matching {raw!r} in provider {provider!r}; available:{detail}")
+        if len(matches) > 1:
+            raise SystemExit(
+                f"model query {raw!r} is ambiguous in provider {provider!r}; use an exact id:\n"
+                f"{_format_choices(matches)}"
+            )
+        return f"{matches[0][0]}/{matches[0][1]}"
+    current = current_provider(state)
+    if current:
+        matches = _matching_models(entries, raw, current)
+        if len(matches) == 1:
+            return f"{matches[0][0]}/{matches[0][1]}"
+        if len(matches) > 1:
+            raise SystemExit(
+                f"model query {raw!r} is ambiguous in current provider {current!r}; "
+                f"use an exact id or --provider:\n{_format_choices(matches)}"
+            )
+    matches = _matching_models(entries, raw)
+    if len(matches) == 1:
+        return f"{matches[0][0]}/{matches[0][1]}"
+    if len(matches) > 1:
+        raise SystemExit(
+            f"model query {raw!r} matches multiple providers; use --provider or an exact id:\n"
+            f"{_format_choices(matches)}"
+        )
+    choices = [f"{pid}/{mid}" for pid, mid, _ in entries]
+    detail = "\n" + "\n".join(f"  {choice}" for choice in choices) if choices else " none"
+    raise SystemExit(f"no model matching {raw!r}; available:{detail}")
+
+
 def dispatch_model(state: dict[str, object]) -> str:
     """The fixed dispatch pin, rendered from config: <zcode_model>$<level>."""
     level = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
@@ -138,7 +429,21 @@ def load_state() -> dict[str, object]:
         raise SystemExit(f"invalid Asa reasoning effort: {effort}")
     if not zcode_model:
         raise SystemExit("invalid Asa ZCode model in config")
-    return {"enabled": enabled, "model": model, "effort": effort, "zcode_model": zcode_model}
+    state: dict[str, object] = {
+        "enabled": enabled,
+        "model": model,
+        "effort": effort,
+        "zcode_model": zcode_model,
+    }
+    history = data.get("recent_zcode_models")
+    if isinstance(history, list):
+        cleaned: list[str] = []
+        for item in history:
+            if isinstance(item, str) and item.strip() and item.strip() not in cleaned:
+                cleaned.append(item.strip())
+        if cleaned:
+            state["recent_zcode_models"] = cleaned[:MODEL_HISTORY_LIMIT]
+    return state
 
 
 def save_state(state: dict[str, object]) -> None:
@@ -371,6 +676,91 @@ def sync_role(state: dict[str, object] | None = None, *, force: bool = False) ->
     return path
 
 
+def print_models(state: dict[str, object]) -> int:
+    catalog = load_model_catalog()
+    entries = available_models(state, catalog)
+    chat = current_chat_model()
+    history = set(recent_models(state))
+    asa_provider, asa_model = split_model(str(state["zcode_model"]))
+    if chat:
+        print(f"Current chat model: {chat[0]}/{chat[1]}")
+    else:
+        print("Current chat model: unknown")
+    thought = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
+    print(f"Asa ZCode model: {state['zcode_model']} (effort {state['effort']} -> thoughtLevel {thought})")
+    print("Available models:")
+    if not entries:
+        print("  (none discovered)")
+        return 0
+    for provider_id, model_id, name in entries:
+        full = f"{provider_id}/{model_id}"
+        markers: list[str] = []
+        is_asa = asa_provider == provider_id and asa_model == model_id
+        if chat and (provider_id, model_id) == chat:
+            markers.append("current chat")
+        if is_asa:
+            markers.append("Asa")
+        elif full in history:
+            markers.append("recent Asa")
+        label = full if name == provider_id else f"{full} ({name})"
+        suffix = f" [{', '.join(markers)}]" if markers else ""
+        print(f"  {label}{suffix}")
+    return 0
+
+
+def print_model(state: dict[str, object]) -> int:
+    thought = ZCODE_THOUGHT_LEVELS.get(str(state["effort"]), "max")
+    print(f"Asa ZCode model: {state['zcode_model']}")
+    print(f"Asa effort: {state['effort']} (thoughtLevel: {thought})")
+    chat = current_chat_model()
+    if chat:
+        print(f"Current chat model: {chat[0]}/{chat[1]}")
+    provider = current_provider(state)
+    if provider:
+        print(f"Current provider: {provider}")
+    print("Usage: harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY")
+    print("List models: harr agents asa models")
+    return 0
+
+
+def set_model(
+    state: dict[str, object],
+    query: str,
+    *,
+    provider: str | None = None,
+    effort: str | None = None,
+    force: bool = False,
+) -> int:
+    old = str(state["zcode_model"])
+    old_effort = str(state["effort"])
+    resolved = resolve_model_query(query, state, provider=provider)
+    state["zcode_model"] = resolved
+    if effort:
+        state["effort"] = effort
+    if old != resolved:
+        history = [old] + [item for item in recent_models(state) if item not in {old, resolved}]
+        state["recent_zcode_models"] = history[:MODEL_HISTORY_LIMIT]
+    save_state(state)
+    path = sync_role(state, force=force)
+    if old != resolved:
+        print(f"Asa ZCode model switched: {old} -> {resolved}")
+    else:
+        print(f"Asa ZCode model unchanged: {resolved}")
+    if old_effort != str(state["effort"]):
+        print(f"Asa effort switched: {old_effort} -> {state['effort']}")
+    print(f"Asa configured: model={state['model']} effort={state['effort']} zcode_model={state['zcode_model']}")
+    if path:
+        print(
+            f"ZCode agent: {zcode_agent_path()} "
+            "(restart the ZCode session to refresh the cached asa-architect model)"
+        )
+        print(f"ZCode workflow: {zcode_workflow_path()}")
+        print(f"ZCode dispatch pin: {dispatch_model(state)} {dispatch_model_path()}")
+    else:
+        print("Orchestration disabled; Asa artifacts not installed")
+    return 0
+
+
 def print_status(state: dict[str, object]) -> None:
     path = role_path()
     managed = False
@@ -406,6 +796,12 @@ def main() -> int:
     configure.add_argument("--zcode-model")
     configure.add_argument("--effort", choices=sorted(VALID_EFFORTS))
     configure.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
+    sub.add_parser("models")
+    model = sub.add_parser("model")
+    model.add_argument("--provider")
+    model.add_argument("--effort", choices=sorted(VALID_EFFORTS))
+    model.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
+    model.add_argument("query", nargs="?")
     sync = sub.add_parser("sync")
     sync.add_argument("--force", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -413,6 +809,16 @@ def main() -> int:
     state = load_state()
     if args.command == "enabled":
         return 0 if state["enabled"] else 1
+
+    if args.command == "models":
+        return print_models(state)
+
+    if args.command == "model":
+        if not args.query:
+            return print_model(state)
+        return set_model(
+            state, args.query, provider=args.provider, effort=args.effort, force=args.force
+        )
 
     if args.command in {"enable", "disable"}:
         state["enabled"] = args.command == "enable"

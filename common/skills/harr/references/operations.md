@@ -21,6 +21,8 @@ harr agents orchestration enable
 harr agents orchestration disable
 harr agents asa status
 harr agents asa configure --model MODEL --effort EFFORT
+harr agents asa models
+harr agents asa model [--provider PROVIDER] [--effort EFFORT] MODEL_QUERY
 harr agents asa apply
 harr git <git-arguments>
 harr git -C /absolute/repository/path <git-arguments>
