@@ -86,6 +86,7 @@ def check(spec: str, expected: list[str]) -> None:
             assert parsed["gateway"]["top_n"] == 3
             assert "harr" in parsed["shell_allowlist_extra"]
             assert "clang-format" in parsed["shell_allowlist_extra"]
+            assert "codegraph" in parsed["shell_allowlist_extra"]
             assert parsed["allow_paths"] == [str(allow_a), str(allow_b)]
             assert [item["name"] for item in parsed["gateway"]["servers"]] == expected
 

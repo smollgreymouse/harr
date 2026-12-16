@@ -67,11 +67,22 @@ paths = [/absolute/current/project, /absolute/extra/root, ...]
 
 5. For each newly added code root, initialize CodeGraph as described below before the first CodeGraph query. Then report which roots were added or skipped and the initialization outcome.
 
+## OpenCode References
+
+On OpenCode, additional configured Workspace roots are also projected as native project **References** by the Harr OpenCode workspace plugin (when it is active for the primary project). Harr Workspace remains the sole source of truth:
+
+- Add/remove roots only through Harr Workspace (`harr-workspace::workspace_sync`, `harr workspace add|remove|sync`); do not hand-edit References to add or remove Workspace roots.
+- Existing OpenCode sessions receive a `<system-update>` delta on the next prompt when References change; a restart is not required. References without a description are not advertised in instructions.
+- Missing/inactive configured roots stay registered with warnings; remove them explicitly with `harr workspace remove`.
+- This PR has **no OpenCode Workspace UI panel**; the current Workspace panel is Codex-only and an OpenCode Desktop GUI is future work. For OpenCode use the CLI/MCP paths above.
+- References do not grant filesystem permissions: OpenCode `external_directory`/edit rules and agent restrictions still apply. Review/diff in OpenCode only sees the primary Git project, not edits in extra roots.
+
 ## CodeGraph for newly attached roots
 
 Whenever `workspace_sync` adds a code subproject root or a newly created Git worktree, initialize CodeGraph after `workspace_get` confirms that exact root is active and before the first CodeGraph query for it:
 
-- Run `codegraph init` via `ctx_shell` with the exact new root as the working directory.
+- Run `codegraph init` via `ctx_shell` with `cwd` set to the exact new root (Harr's rendered shell allowlist permits `codegraph`; the CodeGraph MCP `ctx_tools` surface is query-only and cannot initialize an index).
+- Query that root via `ctx_tools` `codegraph::codegraph_explore` with `projectPath` set to the exact root after its `.codegraph/` index exists.
 - A Git worktree needs its own index. Reuse an existing usable index when that exact directory already has one.
 - If initialization fails, report the CodeGraph error and keep the confirmed Workspace registration in place.
 - If the session started rootless, reconnect LeanCTX to the selected project before initializing CodeGraph.

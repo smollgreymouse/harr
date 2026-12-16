@@ -266,6 +266,28 @@ Run an applied prune from a terminal after closing Codex/OpenCode sessions that 
 
 Codex Desktop also gets a direct **Harr Workspace** MCP App. Ask Codex to open/show the Harr Workspace panel (model-visible tool: `show_harr_workspace`). The panel shows the primary root, revision and additional roots, and performs Add/Remove/Refresh through app-only tools with revision/CAS protection. The current MVP accepts a path manually; it does not fake a filesystem picker, and adding a LeanCTX root does not grant Codex new OS/sandbox permissions. The CLI remains the fallback when MCP Apps are unavailable.
 
+### OpenCode 2 multi-root References
+
+On Linux, Harr also installs a managed OpenCode server plugin (`common/hosts/opencode-workspace-plugin/`) for OpenCode 2.2.0+ through one managed `plugins` entry. It reads the existing Harr Workspace store read-only (it never creates/reconciles a store or calls `harr workspace show`) and projects additional configured roots as local OpenCode **References** for the Location whose primary root matches that store. Other projects and Locations are a no-op. The implementation plan and contract details live in `docs/harr-opencode-workspace-plugin-plan.md` and `common/hosts/opencode-workspace-plugin/rpc/README.md`.
+
+Current user workflow (this PR):
+
+```text
+harr workspace sync /absolute/current/project /absolute/extra/root
+harr workspace add /absolute/extra/root
+harr workspace remove /absolute/extra/root
+```
+
+or the existing `harr-workspace` MCP tools (`workspace_get`/`workspace_sync`) in an OpenCode session. The plugin notices the revised store and reloads References; existing sessions get a `<system-update>` message on the next prompt, without restarting OpenCode. Static/user References, plugins, permissions and settings are preserved; only entries recorded in the plugin's ownership journal are removed. References with a description are advertised to the agent; missing/inactive configured roots stay registered with warnings until explicitly removed.
+
+Limits and scope:
+
+- **No Workspace UI panel for OpenCode in this PR.** The current panel is the Codex Desktop MCP App above; future OpenCode Desktop GUI is planned as a GUI plugin part using the read-only RPC contract v1 in this package, with mutations going through the existing Harr Workspace CAS path.
+- **References do not grant or restrict permissions.** OpenCode's default `external_directory` policy is `allow`, so native tools can also access unrelated external directories unless permissions are configured. Optional strict mode (`options.strictWorkspaceAccess: true`, off by default) registers a permission hook that can only tighten `external_directory` allows to the current Reference set; explicit configured denies remain final, shell is not covered, and explicit user allows outside References are rejected by the strict contract. An isolated OpenCode 2.2.0 two-Location check confirmed per-Location behavior and revocation after root removal; strict mode remains opt-in/experimental. Use static `permissions` rules (`external_directory * deny` plus exact root allows) if you want a checked, declarative policy.
+- **Harr/LeanCTX tools in extra roots:** the same Harr Workspace store also feeds the Harr-managed `lean-ctx` MCP and `harr-workspace` control MCP, so extra roots are available to `harr git -C <extra> ...`, `workspace_get`/`workspace_sync`/owner tools, LeanCTX `ctx_shell` (set `cwd`), `ctx_read`/`ctx_search`/`ctx_glob`/`ctx_call` when exposed, and `ctx_tools` gateway CodeGraph. Run `codegraph init <extra-root>` for each extra code root before using CodeGraph; query it through `ctx_tools` `codegraph_explore` with `projectPath` pointing at that root. In isolated OpenCode 2.2.0 this was verified for primary and extra roots; optional service MCPs still depend on their configured credentials/secrets.
+- **Review/diff shows only the primary Git project.** Edits/writes in additional Reference roots do not appear in OpenCode session/vcs diff APIs or the Review panel; each extra root remains its own checkout.
+- `opencode-config.py status` reports `plugin=managed`, `plugin=disabled`, or a `plugin=skipped:<reason>` (missing OpenCode binary/unsupported version/missing plugin files). Malformed OpenCode configuration is reported without overwriting the source file; plugin apply is idempotent and preserves user entries and options.
+
 
 
 ## Quickstart
@@ -834,7 +856,7 @@ When a `codex` CLI is available, Harr uses the official MCP writer. If the host 
 
 All unrelated Codex settings and MCPs remain in place. The entire pre-Harr `config.toml` is part of the clean rollback snapshot.
 
-OpenCode uses the shared `common/hosts/opencode-config.py`; its global config is `${XDG_CONFIG_HOME:-~/.config}/opencode/opencode.jsonc` on Linux/macOS and `%USERPROFILE%\.config\opencode\opencode.jsonc` on Windows unless `XDG_CONFIG_HOME` is explicitly set. Harr removes only retired/Harr-owned workflow pieces and preserves unrelated providers, plugins, MCPs and agents.
+OpenCode uses the shared `common/hosts/opencode-config.py`; its global config is `${XDG_CONFIG_HOME:-~/.config}/opencode/opencode.jsonc` on Linux/macOS and `%USERPROFILE%\.config\opencode\opencode.jsonc` on Windows unless `XDG_CONFIG_HOME` is explicitly set. Harr removes only retired/Harr-owned workflow pieces and preserves unrelated providers, plugins, MCPs and agents. On supported Linux OpenCode installations it also maintains one managed Harr Workspace plugin entry in `plugins` and reports skip reasons in `harr hosts status` when the plugin or OpenCode version is unavailable.
 
 ZCode uses the shared `common/hosts/zcode-config.py` against `~/.zcode/cli/config.json`. Harr owns only `mcp.servers["lean-ctx"]` (absolute launcher path, `args: ["mcp"]`), preserves every other key and server, adopts a known pre-Harr bootstrap entry, and refuses to touch a foreign same-named server. Because ZCode policy keeps MCP calls minimal, no other Harr MCP is registered for ZCode: CodeGraph, the service MCPs and named Ein stay behind the LeanCTX gateway, and Workspace authority uses the `harr workspace` CLI through the native shell.
 
@@ -844,7 +866,7 @@ ZCode uses the shared `common/hosts/zcode-config.py` against `~/.zcode/cli/confi
 
 CodeGraph is the required downstream MCP. It is declared as an on-demand stdio MCP in the common registry. The generated LeanCTX entry uses the generic runner, which starts the pinned CodeGraph runtime with `serve --mcp` while preserving the agent/LeanCTX working directory. CodeGraph therefore resolves the project-local `.codegraph` index without a machine-global project root.
 
-The separate `codegraph` launcher remains installed for manual commands such as project initialization and status. If the wrong project is resolved, fix the host/LeanCTX cwd rather than adding per-project Harr configuration.
+The separate `codegraph` launcher remains installed for manual commands such as project initialization and status, and Harr's rendered `shell_allowlist_extra` includes `codegraph` so the documented `ctx_shell` recipe (`cwd=<exact root>`, `codegraph init`) works. The CodeGraph MCP gateway exposes only `codegraph_explore` (query-only); extra Workspace roots need their own `.codegraph/` index and are queried with `ctx_tools` `codegraph_explore` passing `projectPath`. If the wrong project is resolved, fix the host/LeanCTX cwd rather than adding per-project Harr configuration.
 
 
 

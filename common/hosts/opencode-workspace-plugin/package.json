@@ -1,0 +1,11 @@
+{
+  "name": "harr-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Harr Workspace References integration for OpenCode 2",
+  "exports": {
+    ".": "./server/index.js",
+    "./rpc": "./rpc/index.js"
+  }
+}
