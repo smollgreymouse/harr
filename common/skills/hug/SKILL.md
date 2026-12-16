@@ -1,6 +1,6 @@
 ---
 name: hug
-description: Harr project knowledge memory via LeanCTX ctx_knowledge — recall, remember, consolidate, relations, gotchas for project-scoped facts and decisions. Use when the user asks what the project knows, to remember or recall project facts/decisions, or at session start and after milestones.
+description: Use automatically when repeating a project operation, applying an established project convention or decision, or saving a verified project procedure for reuse.
 ---
 <!-- harr-managed-skill-v1 -->
 
@@ -21,23 +21,34 @@ to edit files or discover edit/patch tools.
 
 ## Scope (load lazily)
 
-Use for durable **project-scoped** facts, decisions, conventions, blockers,
-patterns, gotchas: "what is true about this project". Do not use for global
-cross-agent facts (`ctx_memory`), current session state (`ctx_session`), session
-digests (`ctx_summary`), secrets, or raw logs.
+Use for durable **project-scoped** procedures, facts, decisions, conventions,
+blockers, patterns, and gotchas. Use `ctx_memory` for cross-project knowledge,
+`ctx_session` for current progress, and `ctx_summary` for past task digests.
 
 ## Core workflow
 
-- **Start / recall**: when the task depends on prior project context, call
-  `action="recall"`, `query="<task>"`, `mode="auto"|"hybrid"|"semantic"|"exact"`,
-  or `action="status"`/`wakeup`. Cross-project `search` is audited and
-  boundary/privacy-gated.
-- **Verify**: recalled facts are leads, not proof. Confirm code/behavior in
-  source, and check confidence, archived/`valid_until`, revisions, contradictions.
-- **After verified milestones**: `action="remember"` with stable `category`,
-  `key`, `value`/`content`, optional `confidence`. One fact per key; include the
-  *why* for decisions. Prefer updating the same key or `judge` over duplicates.
-- **Never**: store secrets, tokens, credentials, or large command/log dumps.
+1. Use the procedure already in context or applicable policy when it answers
+   how to proceed. If the task calls for a previously used approach or depends
+   on prior project work, recall the missing detail automatically with
+   `action="recall"`, `query="<operation and system>"`, and `mode="auto"`. Omit
+   `category` for a targeted text lookup. Supplying it selects a category
+   listing and skips the query. Reuse an answer already recalled for the task.
+2. If the result supplies an ordered procedure with matching scope and a
+   success check, confirm the facts and prerequisites that affect this run,
+   then proceed through the authorized route. Check validity, revisions, and
+   conflicts when they affect applicability. For a partial or stale result,
+   look up the missing facts. If recall is unavailable or yields nothing useful,
+   follow normal investigation. Start with CodeGraph if the remaining question
+   concerns cross-file structure.
+3. Use `action="remember"` for verified knowledge likely to be reused. Use a
+   stable `category` and an operation-specific `key`. In `value` or `content`,
+   state when the procedure applies, required inputs, ordered steps, the
+   success check, and known exceptions. Name the relevant skill if it holds
+   the maintained procedure. Include the reason for durable decisions. Update
+   the existing entry or use `judge` when it is superseded.
+
+Keep secrets, credentials, and raw logs out of memory. Verify current claims
+from their source and apply the current authorization and Workspace rules.
 
 ## Progressive disclosure
 

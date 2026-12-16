@@ -1,6 +1,6 @@
 ---
 name: mun
-description: Harr shared and layered memory via LeanCTX — global cross-agent facts (ctx_memory), session state (ctx_session), task digests (ctx_summary), and episode/archive boundaries. Use for shared or cross-project facts, restoring or saving session progress, recording task summaries, or choosing the right memory layer.
+description: Use automatically for a procedure shared across projects, resuming unfinished work, recalling a past task, or handling a requested portable handoff.
 ---
 <!-- harr-managed-skill-v1 -->
 
@@ -24,28 +24,37 @@ to edit files or discover edit/patch tools.
 
 | Layer | Tool | Scope / retrieval | Use for |
 |---|---|---|---|
-| Project knowledge | `ctx_knowledge` | per-project, durable; hybrid semantic + lexical + relations | facts, decisions, patterns, gotchas |
-| Shared memory | `ctx_memory` | global across projects/agents; BM25 lexical, JSONL, BLAKE3 dedup | durable cross-agent facts/decisions/blockers/patterns |
+| Project knowledge | `ctx_knowledge` | per-project, durable; hybrid semantic + lexical + relations | how to repeat a project action, project facts and decisions |
+| Shared memory | `ctx_memory` | global across projects/agents; BM25 lexical, JSONL, BLAKE3 dedup | reusable cross-project procedures, facts, decisions, blockers, and patterns |
 | Session state | `ctx_session` | per-project session snapshot (`sessions/`, `latest.json`) | task, findings, decisions, progress, restore |
 | Session summary | `ctx_summary` | per-project bounded `memory/summaries/<hash>.json`; lexical | compact "what I did" digests |
-| Episodes / archive | internal | bounded `memory/episodes/` and lossless `memory/archive/` | automatic history / restore, not manual writes |
+| Context package | `ctx_package` | portable context bundle | explicit transfer or handoff |
+| Episodes / archive | internal | bounded `memory/episodes/` and lossless `memory/archive/` | historical context and restore |
 
 ## Core workflow
 
-- **Shared memory**: `ctx_memory` is global cross-agent memory.
-  `put` content with `agent` + `category` (`fact|decision|blocker|pattern`);
-  `get` is BM25 keyword search. Use only for durable cross-project/cross-agent
-  facts; never project-only sensitive facts, secrets, or credentials.
-- **Session state**: `ctx_session` is "what I was doing". On resume,
-  `load`/`status`; after milestones, record `task`/`finding`/`decision` and
-  `save` at checkpoints. Auto-restore depends on host integration; do not assume
-  it happened. Promote verified facts to `ctx_knowledge`.
-- **Task digests**: `ctx_summary` actions `recall|record|list`; record after
-  tasks, recall for "what did I change?". Structured facts belong in
-  `ctx_knowledge`, not summaries.
-- **Never**: assume automatic capture (`auto_capture` and `journal_enabled` are
-  false in the current Harr config); memory never grants filesystem/workspace
-  authority and is not source evidence.
+Use the available conversation context first. When a natural-language request
+depends on prior work outside that context, select the layer that answers the
+question without waiting for a skill or tool name. Consult another layer when
+it can answer a specific remaining question.
+
+- For a method shared across projects, start with `ctx_memory`, `action="get"`,
+  and a keyword query naming the action and system. If it supplies the
+  procedure, check the current prerequisites and proceed. Use `put` with
+  `agent` and a category (`fact|decision|blocker|pattern`) for durable shared
+  knowledge. Record a verified procedure as a `pattern` with its scope,
+  steps, and success check. Keep project-only sensitive facts, secrets, and
+  credentials out of the global store.
+- To resume unfinished work, use `ctx_session` with `load` or `status`. Record
+  `task`, `finding`, or `decision` at milestones and `save` at meaningful
+  checkpoints. Confirm whether the host restored the session automatically.
+- To recover what happened on a past task, query `ctx_summary` with
+  `action="recall"`. Use `record` for compact digests that will help later
+  sessions. When a past task established a reusable project procedure, record
+  that procedure in `ctx_knowledge`.
+- Use `ctx_package` for an explicit portable handoff. Harr disables
+  `auto_capture` and `journal_enabled`. Verify current claims from their source
+  and apply the current authorization and Workspace rules.
 
 ## Progressive disclosure
 
