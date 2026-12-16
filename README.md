@@ -1082,7 +1082,7 @@ The permanent policy always keeps the core token-saving rules:
 - known, non-editing uncommon LeanCTX capabilities -> `ctx_call`; never use it to discover edit/patch tools;
 - read-only LeanCTX graph fallbacks (`ctx_callgraph`, `ctx_impact`, `ctx_graph`, `ctx_architecture`, `ctx_repomap`) -> `ctx_call` only when CodeGraph is unavailable/insufficient, with lazy details in `harr` skill `references/leanctx-graph.md`;
 - public URL/PDF/RSS/YouTube fallback (`ctx_url_read`) -> `ctx_call` only when configured Harr web routes or native webfetch are unavailable/insufficient, with lazy details in `harr` skill `references/leanctx-url-read.md`;
-- persistent memory -> known non-editing `ctx_knowledge`/`ctx_memory`/`ctx_session`/`ctx_summary`/`ctx_package` capabilities through `ctx_call` under the Harr memory workflow; `hug` owns project knowledge, `mun` owns shared/session layers, `handoff` writes file handoffs, with references revealed lazily;
+- skill selection and memory recall follow the task automatically. When the task depends on an earlier project procedure or decision missing from context, the agent starts with a focused `ctx_knowledge` recall through `ctx_call`, checks the current prerequisites, and investigates any remaining gaps. Load `hug` for project knowledge details and `mun` for shared knowledge and session continuity. The `handoff` skill writes file handoffs.
 - no broad repository inventory after CodeGraph;
 - no duplicate gateway/direct investigation;
 - build/test only on explicit request.
