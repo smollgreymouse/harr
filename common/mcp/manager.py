@@ -334,7 +334,10 @@ def render_gateway(data: dict, runner_command: str) -> str:
 
 
 def shell_allowlist(platform: str) -> list[str]:
-    common = ["clang-format"]
+    # CodeGraph indexing (`codegraph init|sync|status`) is a user/agent-authorized
+    # CLI operation; the CodeGraph MCP surface itself is query-only
+    # (`codegraph_explore`), so the allowlist must permit the pinned CLI.
+    common = ["clang-format", "codegraph"]
     if platform == "linux":
         return ["adb", "harr", "sudo", "apt-get", "openssl", *common]
     if platform == "windows":
