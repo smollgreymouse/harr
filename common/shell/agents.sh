@@ -252,17 +252,17 @@ restore_agent_harness() {
   local agent="$1" key
   case "$agent" in
     codex)
-      for key in codex-agents codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-ein codex-skill-hug codex-skill-mun codex-skill-handoff; do
+      for key in codex-agents codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-ein codex-skill-hug codex-skill-mun codex-skill-handoff codex-skill-mimir; do
         restore_agent_snapshot_item "$key"
       done
       ;;
     opencode)
-      for key in opencode-agents opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-ein opencode-skill-hug opencode-skill-mun opencode-skill-handoff; do
+      for key in opencode-agents opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-ein opencode-skill-hug opencode-skill-mun opencode-skill-handoff opencode-skill-mimir; do
         restore_agent_snapshot_item "$key"
       done
       ;;
     zcode)
-      for key in zcode-agents zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-hug zcode-skill-mun zcode-skill-handoff; do
+      for key in zcode-agents zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-hug zcode-skill-mun zcode-skill-handoff zcode-skill-mimir; do
         restore_agent_snapshot_item "$key"
       done
       ;;
@@ -290,7 +290,7 @@ cmd_agents_apply() {
   if grep -q '"ein_instance"' "$HARR_MCP_EFFECTIVE" 2>/dev/null; then einherjar_enabled=1; fi
   while IFS= read -r agent; do
     install_agent_policy "$agent"
-    for skill in lean-ctx hug mun handoff harr; do install_one_skill "$agent" "$skill"; done
+    for skill in lean-ctx hug mun handoff mimir harr; do install_one_skill "$agent" "$skill"; done
     root="$(agent_skill_root "$agent")"
     if [[ "${HARR_PLATFORM:-linux}" == linux ]]; then
       install_one_skill "$agent" harr-workspace

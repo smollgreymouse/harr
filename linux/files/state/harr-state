@@ -26,6 +26,7 @@ item_target() {
     codex-skill-hug) printf '%s\n' "${CODEX_HOME_REAL}/skills/hug" ;;
     codex-skill-mun) printf '%s\n' "${CODEX_HOME_REAL}/skills/mun" ;;
     codex-skill-handoff) printf '%s\n' "${CODEX_HOME_REAL}/skills/handoff" ;;
+    codex-skill-mimir) printf '%s\n' "${CODEX_HOME_REAL}/skills/mimir" ;;
     codex-agent-asa) printf '%s\n' "${CODEX_HOME_REAL}/agents/asa-architect.toml" ;;
     opencode-skill-harr) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/harr" ;;
     opencode-skill-workspace) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/harr-workspace" ;;
@@ -38,6 +39,7 @@ item_target() {
     opencode-skill-hug) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/hug" ;;
     opencode-skill-mun) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/mun" ;;
     opencode-skill-handoff) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/handoff" ;;
+    opencode-skill-mimir) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/opencode/skills/mimir" ;;
     zcode-agents) printf '%s\n' "${ZCODE_HOME_REAL}/AGENTS.md" ;;
     zcode-config) printf '%s\n' "${ZCODE_HOME_REAL}/cli/config.json" ;;
     zcode-skill-harr) printf '%s\n' "${ZCODE_HOME_REAL}/skills/harr" ;;
@@ -48,6 +50,7 @@ item_target() {
     zcode-skill-hug) printf '%s\n' "${ZCODE_HOME_REAL}/skills/hug" ;;
     zcode-skill-mun) printf '%s\n' "${ZCODE_HOME_REAL}/skills/mun" ;;
     zcode-skill-handoff) printf '%s\n' "${ZCODE_HOME_REAL}/skills/handoff" ;;
+    zcode-skill-mimir) printf '%s\n' "${ZCODE_HOME_REAL}/skills/mimir" ;;
     zcode-workflow-asa) printf '%s\n' "${ZCODE_HOME_REAL}/workflows/asa.dwf.ts" ;;
     leanctx-config) printf '%s\n' "${XDG_CONFIG_HOME_REAL}/lean-ctx/config.toml" ;;
     leanctx-launcher) printf '%s\n' "${HOME}/.local/bin/lean-ctx" ;;
@@ -75,9 +78,9 @@ item_target() {
 all_items() {
   printf '%s\n' \
     codex-agents codex-config opencode-agents opencode-jsonc opencode-json \
-    codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-gigacode codex-skill-einherjar codex-skill-asa codex-skill-ein codex-skill-hug codex-skill-mun codex-skill-handoff codex-agent-asa \
-    opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-gigacode opencode-skill-einherjar opencode-skill-ein opencode-skill-asa opencode-skill-hug opencode-skill-mun opencode-skill-handoff opencode-agent-asa \
-    zcode-agents zcode-config zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-asa zcode-skill-hug zcode-skill-mun zcode-skill-handoff zcode-workflow-asa \
+    codex-skill-harr codex-skill-workspace codex-skill-leanctx codex-skill-gigacode codex-skill-einherjar codex-skill-asa codex-skill-ein codex-skill-hug codex-skill-mun codex-skill-handoff codex-skill-mimir codex-agent-asa \
+    opencode-skill-harr opencode-skill-workspace opencode-skill-leanctx opencode-skill-gigacode opencode-skill-einherjar opencode-skill-ein opencode-skill-asa opencode-skill-hug opencode-skill-mun opencode-skill-handoff opencode-skill-mimir opencode-agent-asa \
+    zcode-agents zcode-config zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-asa zcode-skill-hug zcode-skill-mun zcode-skill-handoff zcode-skill-mimir zcode-workflow-asa \
     leanctx-config leanctx-launcher codegraph-launcher mcp-runner harr-launcher \
     mcp-unit-template git-host-unit git-host-enable-link gitlab-unit gitlab-enable-link \
     harr-config-root harr-libexec-root harr-share-root \
@@ -107,7 +110,7 @@ write_runtime_marker() {
 
 extend_snapshot() {
   local key
-  for key in codex-config mcp-runner mcp-unit-template git-host-unit git-host-enable-link codex-skill-workspace opencode-skill-workspace codex-skill-gigacode opencode-skill-gigacode codex-skill-einherjar opencode-skill-einherjar codex-skill-asa opencode-skill-asa codex-skill-ein opencode-skill-ein codex-skill-hug opencode-skill-hug codex-skill-mun opencode-skill-mun codex-skill-handoff opencode-skill-handoff opencode-agent-asa codex-agent-asa zcode-agents zcode-config zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-asa zcode-skill-hug zcode-skill-mun zcode-skill-handoff zcode-workflow-asa; do
+  for key in codex-config mcp-runner mcp-unit-template git-host-unit git-host-enable-link codex-skill-workspace opencode-skill-workspace codex-skill-gigacode opencode-skill-gigacode codex-skill-einherjar opencode-skill-einherjar codex-skill-asa opencode-skill-asa codex-skill-ein opencode-skill-ein codex-skill-hug opencode-skill-hug codex-skill-mun opencode-skill-mun codex-skill-handoff opencode-skill-handoff codex-skill-mimir opencode-skill-mimir opencode-agent-asa codex-agent-asa zcode-agents zcode-config zcode-skill-harr zcode-skill-workspace zcode-skill-leanctx zcode-skill-ein zcode-skill-asa zcode-skill-hug zcode-skill-mun zcode-skill-handoff zcode-skill-mimir zcode-workflow-asa; do
     if [[ ! -d "${PRE_HARR}/items/${key}" ]]; then
       snapshot_item "$PRE_HARR" "$key"
       printf 'Extended existing pre-Harr snapshot with %s.\n' "$key"
