@@ -9,10 +9,11 @@ history via rev/timeline. Never in always-on context; never in handoffs.
 
 - metering: `~/.local/share/lean-ctx/metering.jsonl` — per-call
   `{timestamp, tool_name, input_tokens, output_tokens, savings_tokens}`.
-  **Inner tool names are recorded** (`ctx_knowledge`, `ctx_memory`, …), but
-  ctx_call-dispatched memory capabilities carry **zero tokens** — only their
-  call counts are usable. Investigation tools carry real tokens. No session
-  id. Unbounded file: never scan whole — grep the window's date prefix first.
+  **Inner tool names are recorded** (`ctx_knowledge`, `ctx_memory`, …) and
+  **since lean-ctx unified.13 they carry real tokens plus `agent_id` and
+  `session_id` attribution**; pre-13 lines log zero tokens for ctx_call-
+  dispatched memory capabilities (call counts only). Unbounded file: never
+  scan whole — grep the window's date prefix first.
 - cost_attribution: `~/.local/state/lean-ctx/cost_attribution.json` (NOT the
   legacy `~/.local/share/lean-ctx/` copy) — per-session
   `{agent_type, tools_used histogram, totals, cost_usd, last_seen}`, cap 500.
@@ -27,8 +28,8 @@ history via rev/timeline. Never in always-on context; never in handoffs.
 
 | M | What | Formula / source | Target |
 |---|---|---|---|
-| M1 | recall activity + win | BLOCKED for session share (needs metering session id). Proxy: `ctx_knowledge`+`ctx_memory` call counts per window (metering). Win signal: `feedback` up on the used fact | trend up; win deferred |
-| M2 | economy | inv_tokens/window (ctx_tools+ctx_read+ctx_search+ctx_glob; ctx_shell = execution, excluded) + mem_calls/window. Token ratio mem/(mem+inv) deferred — memory side records 0 tokens | inv trend down; mem calls up |
+| M1 | recall reach + win | sessions grouped by `agent_id` (metering since unified.13; agent_type via cost_attribution join). win = first metered call of the session is a memory call AND investigation calls = 0. Direct signal: `feedback` up on the used fact | reach ≥ 80%; win ≥ 40% |
+| M2 | economy | mem_tokens vs inv_tokens per window (metering; mem = ctx_knowledge+ctx_memory+ctx_session+ctx_summary+ctx_package+ctx_semantic_search, inv = ctx_tools+ctx_read+ctx_search+ctx_glob; ctx_shell = execution, excluded). Ratio mem/(mem+inv). Pre-unified.13 installs: inv tokens only + mem call counts | inv trend down; mem share up |
 | M3 | store health | never-retrieved/active ≤20%, stale = 0, avg quality ≥0.8, procedures confidence ≥80%, code_health noise = 0 (health) | gates |
 | M4 | file index | MEMORY.md bytes ≤4096, entries ≤~25 (trigger-first descriptions); misses since last ritual: self-reported rare/none | gates |
 
@@ -88,10 +89,9 @@ M2b — awk -F'"tool_name":"' '{if (NF<2) next; split($2,a,"\""); t=a[1];
   " inv_tok="it}' ~/.local/share/lean-ctx/metering.jsonl
   sample: "mem_calls=39 inv_calls=998 inv_tok=1834401" (PREFIX=2026-12-18)
 
-## lean-ctx backlog (separate release, not this skill's PR)
+## lean-ctx notes
 
-1. metering: session/agent id per line → unlocks M1 (session share, "first
-   call was a memory call").
-2. metering: token accounting for ctx_call-dispatched inner capabilities
-   (today they log 0) → unlocks the M2 token ratio.
-3. metering rotation (18+ MB, unbounded).
+Attribution (`agent_id`/`session_id`) and real token accounting for
+ctx_call-dispatched capabilities landed in unified.13 (lean-ctx PR #27; the
+harr pin rides this release — pre-13 installs keep the v1 degraded metrics).
+Remaining: metering.jsonl rotation (18+ MB, unbounded) — separate task.
