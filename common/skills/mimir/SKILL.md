@@ -29,6 +29,8 @@ skill `mun`.
 3. Dry-run: `recall` with the canonical query (`verb object system`) — the
    recipe must return first and complete; then `feedback` up, or down + fix.
 4. If the task came from a `.handoff/` file, update or close its Next step.
+5. Feedback on the used recipe — up if it worked without further research,
+   down + edit otherwise. Mandatory: it is the recall-success signal.
 
 ## Recipe template (ctx_knowledge, room: procedure) — ≤ 1 КБ
 
@@ -66,8 +68,9 @@ keys.
   check. Validate by executing the recipe as written. Artifact: recipe ≤1 КБ.
 - Stage 4 — Fill and prune: route by the `mun` layer table; dry-run recall
   test; hygiene via `health`/`lifecycle_report` — archive never-retrieved
-  noise, push status records to git/history instead of memory. Criteria and
-  rituals: `references/recipe-qa.md`.
+  noise, push status records to git/history instead of memory. Metrics ritual
+  — LIGHT here (health + file index + feedback check), FULL every 7 days or
+  when the user asks "metrics": `references/metrics.md`.
 
 ## Limits (invariants)
 
