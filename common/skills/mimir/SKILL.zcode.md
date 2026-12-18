@@ -79,9 +79,19 @@ keys.
 
 ## ZCode file memory (~/.zcode/cli/memories/<project>/memory/MEMORY.md)
 
-- Index ≤ 20 one-line entries, ≤ 200 chars each. An entry is a machine/user
-  constraint or a durable recipe, never a task status, release log (dates,
-  SHAs, PR numbers live in git), or an explanation.
+There is no retrieval engine here: the session starts with the whole
+generated index in context (one line per file: name + description), and a
+"query result" is one file body read in full. Every file costs exactly one
+index line, so the rules govern the index, not the store:
+
+- Index budget ≤ 4 КБ total. Description ≤ 150 chars, trigger-first: "when to
+  open this file", never "what happened". Store size follows from curation —
+  do not chase an entry count.
+- An entry describes a machine/user constraint or a durable recipe, never a
+  task status, release log (dates, SHAs, PR numbers live in git), or an
+  explanation. Status lines are pruned for precision (they misdirect file
+  selection), not for size.
+- One fact per file (body ≤ ~2 КБ) — that body is the entire query output.
 - Auto-capture may append entries; prune at session close: merge statuses
   into at most one "recent work" line, delete the rest.
 - A verified reusable procedure → promote to `ctx_knowledge` (stage 4), then
