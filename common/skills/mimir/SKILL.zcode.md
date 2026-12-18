@@ -67,14 +67,20 @@ keys.
   ordered first checks (most diagnostic first), the exception ladder (what is
   NOT the cause and how to rule it out in one step), fix steps + success
   check. Validate by executing the recipe as written. Artifact: recipe ≤1 КБ.
+  Multi-source cause hunts (links/events were used) generalize into a
+  diagnostics recipe (`why-<symptom>-<system>`, room `diagnostics`, ≤2 КБ):
+  the checks that actually worked, in informativeness order, discarded paths
+  in Except; record after the first confirmed interpretation pass — template
+  and example in `references/recipe-qa.md`.
 - Stage 4 — Fill and prune: route by the `mun` layer table; dry-run recall
   test; hygiene via `health`/`lifecycle_report` — archive never-retrieved
   noise, push status records to git/history instead of memory.
 
 ## Limits (invariants)
 
-- Recipe ≤1 КБ; fact ≤500 Б; link ≤300 Б; every record self-sufficient (steps
-  and success check in the text — never "source: README").
+- Recipe ≤1 КБ; diagnostics ≤2 КБ; fact ≤500 Б; link ≤300 Б; every record
+  self-sufficient (steps and success check in the text — never "source:
+  README").
 - Record only after verification; project scope → `ctx_knowledge`,
   cross-project → `ctx_memory`; secrets and credentials nowhere.
 - Removal only via archive/consolidate/restore — never hand-edit live stores.
