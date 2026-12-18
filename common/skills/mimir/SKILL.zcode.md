@@ -1,6 +1,6 @@
 ---
 name: mimir
-description: Use when investigating how projects or services connect (links, event paths, causes and fixes) or after a verified success to write the memory recipe; owns memory hygiene - promote, merge, prune across all layers.
+description: Use when investigating how projects or services connect (links, event paths, causes and fixes), after a verified success to write the memory recipe, or when the user asks for memory metrics; owns memory hygiene - promote, merge, prune across all layers.
 ---
 <!-- harr-managed-skill-v1 -->
 
@@ -15,7 +15,8 @@ skill `mun`.
 
 - Load for: a task crossing a project/service boundary; a failure with an
   unknown cause; a task just closed successfully (write the recipe); planned
-  memory hygiene.
+  memory hygiene; user asks for memory metrics or session analysis
+  (`references/metrics.md`).
 - Do NOT load for a full audit of every neighboring project. The link map
   grows one boundary at a time, only when a task actually crosses it.
 - Skip entirely when the stage 0 recall returns a complete recipe — that is
@@ -68,9 +69,7 @@ keys.
   check. Validate by executing the recipe as written. Artifact: recipe ≤1 КБ.
 - Stage 4 — Fill and prune: route by the `mun` layer table; dry-run recall
   test; hygiene via `health`/`lifecycle_report` — archive never-retrieved
-  noise, push status records to git/history instead of memory. Metrics ritual
-  — LIGHT here (health + file index + feedback check), FULL every 7 days or
-  when the user asks "metrics": `references/metrics.md`.
+  noise, push status records to git/history instead of memory.
 
 ## Limits (invariants)
 
