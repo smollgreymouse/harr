@@ -6,19 +6,11 @@ description: Use automatically for a procedure shared across projects, resuming 
 
 # mun — shared memory and memory layers
 
-Harr owns policy and injection; LeanCTX is the managed memory backend. Memory
-capabilities are deliberately not advertised in the direct surface and live
-behind `ctx_call`. Invoke the known non-editing capabilities `ctx_memory`,
-`ctx_session`, `ctx_summary`, and `ctx_package` through the host's advertised
-`ctx_call` route (the tool may be host-prefixed or reached through the host's
-Code Mode execute catalog):
-
-- OpenCode: `lean-ctx_ctx_call({name: "<capability>", arguments: {...}})`
-- ZCode: `mcp__lean-ctx__ctx_call({name: "<capability>", arguments: {...}})`
-- Codex: `ctx_call({name: "<capability>", arguments: {...}})`
-
-Do not run upstream `lean-ctx setup`, `onboard`, or `update`; do not use LeanCTX
-to edit files or discover edit/patch tools.
+Invoke the `ctx_memory`, `ctx_session`, `ctx_summary`, and `ctx_package`
+capabilities through the host's advertised `ctx_call` route
+(`name="<capability>"`, host-prefixed where the host requires it). Do not run
+upstream `lean-ctx setup`, `onboard`, or `update`; do not use LeanCTX to edit
+files or discover edit/patch tools.
 
 ## Pick the layer first (load lazily)
 
@@ -33,28 +25,23 @@ to edit files or discover edit/patch tools.
 
 ## Core workflow
 
-Use the available conversation context first. When a natural-language request
-depends on prior work outside that context, select the layer that answers the
-question without waiting for a skill or tool name. Consult another layer when
-it can answer a specific remaining question.
+Use the conversation context first; when a request depends on prior work
+outside it, pick the layer that answers the question without waiting for a
+skill or tool name:
 
-- For a method shared across projects, start with `ctx_memory`, `action="get"`,
-  and a keyword query naming the action and system. If it supplies the
-  procedure, check the current prerequisites and proceed. Use `put` with
-  `agent` and a category (`fact|decision|blocker|pattern`) for durable shared
-  knowledge. Record a verified procedure as a `pattern` with its scope,
-  steps, and success check. Keep project-only sensitive facts, secrets, and
-  credentials out of the global store.
-- To resume unfinished work, use `ctx_session` with `load` or `status`. Record
-  `task`, `finding`, or `decision` at milestones and `save` at meaningful
-  checkpoints. Confirm whether the host restored the session automatically.
-- To recover what happened on a past task, query `ctx_summary` with
-  `action="recall"`. Use `record` for compact digests that will help later
-  sessions. When a past task established a reusable project procedure, record
-  that procedure in `ctx_knowledge`.
-- Use `ctx_package` for an explicit portable handoff. Harr disables
-  `auto_capture` and `journal_enabled`. Verify current claims from their source
-  and apply the current authorization and Workspace rules.
+- Shared method → `ctx_memory` `get` with a keyword query naming the action
+  and system; verified cross-project procedures are recorded as `pattern` via
+  `put` (`agent` + category `fact|decision|blocker|pattern`), with scope,
+  steps, and success check. Recipe template and gates: `mimir`.
+- Resume → `ctx_session` `load`/`status`; record `task`/`finding`/`decision`
+  at milestones, `save` at meaningful checkpoints.
+- Past task → `ctx_summary` `recall`; `record` compact digests; a reusable
+  procedure it established goes to `ctx_knowledge` (skill `hug`).
+- Explicit portable handoff → `ctx_package`. Harr disables `auto_capture` and
+  `journal_enabled`.
+
+Keep project-only sensitive facts, secrets, and credentials out of the global
+store; verify current claims from their source.
 
 ## Progressive disclosure
 
