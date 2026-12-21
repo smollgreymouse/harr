@@ -16,7 +16,8 @@ skill `mun`.
 - Load for: a task crossing a project/service boundary; a failure with an
   unknown cause; a task just closed successfully (write the recipe); planned
   memory hygiene; user asks for memory metrics or session analysis
-  (`references/metrics.md`).
+  (`references/metrics.md`); user asks for tool-search analysis, tool keys
+  or `ctx_tools` find quality (`references/tool-search.md`).
 - Do NOT load for a full audit of every neighboring project. The link map
   grows one boundary at a time, only when a task actually crosses it.
 - Skip entirely when the stage 0 recall returns a complete recipe — that is

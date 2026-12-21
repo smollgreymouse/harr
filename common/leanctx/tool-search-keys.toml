@@ -1,0 +1,34 @@
+# Tool-search keys baseline (managed by Harr).
+# Rendered into the managed LeanCTX config as [[gateway.search_keys]] by
+# `mcp_manager render-leanctx`; per-handle lists in
+# ~/.config/harr/tool-search-keys.toml REPLACE these (user wins).
+# Rules (docs/LEANCTX_TOOL_SEARCH_PLAN.md §4): <= 8 keys per handle,
+# <= 6 tokens per key, never another tool's bare name.
+
+[[search_keys]]
+handle = "codegraph::codegraph_explore"
+keys = [
+    "codegraph",
+    "code graph explore",
+]
+
+[[search_keys]]
+handle = "gitlab::create_merge_request"
+keys = [
+    "create merge request",
+    "open mr",
+]
+
+[[search_keys]]
+handle = "grafana::search_dashboards"
+keys = [
+    "find dashboard",
+    "search dashboards",
+]
+
+[[search_keys]]
+handle = "jira::search"
+keys = [
+    "find jira issues",
+    "search tickets",
+]

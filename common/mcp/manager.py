@@ -367,8 +367,51 @@ def render_leanctx(args: argparse.Namespace, data: dict) -> None:
     if marker not in text:
         raise SystemExit(f"LeanCTX base config has no marker: {marker}")
     text = text.replace(marker, render_gateway(data, args.runner_command).rstrip())
+
+    # Tool-search keys (tool-search plan PR-D): repo baseline
+    # (common/leanctx/tool-search-keys.toml) plus the user file
+    # ~/.config/harr/tool-search-keys.toml, which replaces per-handle lists.
+    # Rendered as [[gateway.search_keys]] — trusted gateway config, so there
+    # is deliberately no write surface at runtime. Older lean-ctx binaries
+    # ignore the unknown section silently; the mimir ritual verifies via
+    # ctx_tools status after apply.
+    section = render_search_keys(Path(args.base).parent / "tool-search-keys.toml")
+    text = text.rstrip() + "\n\n" + section + "\n"
     Path(args.output).parent.mkdir(parents=True, exist_ok=True)
-    Path(args.output).write_text(text.rstrip() + "\n", encoding="utf-8")
+    Path(args.output).write_text(text, encoding="utf-8")
+
+
+def render_search_keys(baseline_path: Path) -> str:
+    """Render the [[gateway.search_keys]] section: baseline + user overrides."""
+    import tomllib
+
+    merged: dict[str, list[str]] = {}
+    sources: list[tuple[Path, bool]] = [
+        (baseline_path, False),
+        (harr_config_dir() / "tool-search-keys.toml", True),
+    ]
+    for path, user in sources:
+        if not path.is_file():
+            continue
+        try:
+            parsed = tomllib.loads(path.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError) as error:
+            raise SystemExit(f"cannot parse tool-search keys {path}: {error}")
+        for entry in parsed.get("search_keys", []):
+            handle = entry.get("handle")
+            keys = entry.get("keys")
+            if not handle or not isinstance(keys, list):
+                raise SystemExit(f"invalid search_keys entry in {path}: {entry}")
+            if user:
+                print(f"tool-search keys (user override)\t{handle}\t{len(keys)}")
+            merged[handle] = [str(key) for key in keys]
+    lines: list[str] = []
+    for handle, keys in merged.items():
+        lines.append("[[gateway.search_keys]]")
+        lines.append(f"handle = {toml_string(handle)}")
+        rendered = ",\n".join(f"    {toml_string(key)}" for key in keys)
+        lines.append("keys = [\n" + rendered + ",\n]")
+    return "\n".join(lines)
 
 
 def npm_package_json(data: dict) -> None:
