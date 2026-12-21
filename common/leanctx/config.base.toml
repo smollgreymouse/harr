@@ -10,6 +10,11 @@ rules_scope = "global"
 minimal_overhead = true
 bypass_hints = "off"
 
+# Default profile for processes without LEAN_CTX_CONFIG_PROFILE (Codex runs
+# lean-ctx without env; hosts with the env override this). Lives at top level
+# so it is never swallowed by a preceding [table] header.
+config_profile = "harr-default"
+
 # Harr-managed global skills live outside the active project root but must remain
 # readable through ctx_read while PathJail stays enabled.
 allow_paths = [
@@ -78,7 +83,10 @@ threshold_chars = 800
 
 # Named MCP-host overlays: the shared gateway/security config stays in one
 # managed file, while tools/list advertises only tools usable by each host.
-# Hosts select these with LEAN_CTX_CONFIG_PROFILE at MCP launch.
+# Hosts select these with LEAN_CTX_CONFIG_PROFILE at MCP launch. The
+# harr-default profile serves processes without an env selector (Codex, CLI).
+[profiles.harr-default]
+
 [profiles.harr-zcode]
 tools_enabled = ["ctx_shell", "ctx_tools", "ctx_call"]
 
@@ -90,6 +98,21 @@ enabled = true
 cache_ttl_secs = 300
 call_timeout_secs = 1800
 top_n = 3
+
+# Tool-search ranking (docs/LEANCTX_TOOL_SEARCH_PLAN.md). Defaults keep the
+# unified.13 search verbatim; additive layers flip on per phase — legacy=false
+# first (lexics + keys), semantic only after RAM measurement. Key phrases are
+# appended below by mcp_manager render-leanctx as [[gateway.search_keys]].
+[gateway.search]
+legacy = true
+key_phrase_bonus = 16.0
+name_part_bonus = 6.0
+semantic = "off"
+semantic_weight = 8.0
+semantic_min_cos = 0.35
+min_relative_score = 0.0
+trail_query = "full"
+trail_max_lines = 4000
 
 # Downstream servers are rendered from common/mcp/registry.json.
 # {{HARR_GATEWAY_SERVERS}}

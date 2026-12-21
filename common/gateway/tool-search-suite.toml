@@ -1,0 +1,25 @@
+# Tool-search acceptance suit (test asset, lives in the repo checkout only).
+# Consumed by the mimir ritual via `ctx_tools {"action":"check","cases":[...]}`:
+# a key/settings batch is accepted only when every case passes (expected
+# handle first) and no case regresses against legacy.
+# Grow this file with every confirmed miss from the stats registry.
+
+[[cases]]
+query = "codegraph"
+expect = "codegraph::codegraph_explore"
+
+[[cases]]
+query = "codegraph pin index repository path status"
+expect = "codegraph::codegraph_explore"
+
+[[cases]]
+query = "create merge request for release"
+expect = "gitlab::create_merge_request"
+
+[[cases]]
+query = "search dashboards for latency"
+expect = "grafana::search_dashboards"
+
+[[cases]]
+query = "find jira issues about timeout"
+expect = "jira::search"
