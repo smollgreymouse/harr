@@ -99,12 +99,13 @@ cache_ttl_secs = 300
 call_timeout_secs = 1800
 top_n = 3
 
-# Tool-search ranking (docs/LEANCTX_TOOL_SEARCH_PLAN.md). Defaults keep the
-# unified.13 search verbatim; additive layers flip on per phase — legacy=false
-# first (lexics + keys), semantic only after RAM measurement. Key phrases are
-# appended below by mcp_manager render-leanctx as [[gateway.search_keys]].
+# Tool-search ranking (docs/LEANCTX_TOOL_SEARCH_PLAN.md). Flip 1 (22.12): the
+# additive v2 layer (name/key bonuses + exact pin) is on for every profile;
+# legacy = true stays as the instant rollback to unified.13 verbatim. Semantic
+# stays off until its weights are calibrated. Key phrases are appended below
+# by mcp_manager render-leanctx as [[gateway.search_keys]].
 [gateway.search]
-legacy = true
+legacy = false
 key_phrase_bonus = 16.0
 name_part_bonus = 6.0
 semantic = "off"
@@ -113,11 +114,6 @@ semantic_min_cos = 0.35
 min_relative_score = 0.0
 trail_query = "full"
 trail_max_lines = 4000
-
-# Flip 1 (22.12): v2 lexics + keys on for ZCode only; semantic stays off until
-# its weight/min_cos are calibrated. Other profiles keep legacy = true.
-[profiles.harr-zcode.gateway.search]
-legacy = false
 
 # Downstream servers are rendered from common/mcp/registry.json.
 # {{HARR_GATEWAY_SERVERS}}
