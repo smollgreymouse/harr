@@ -11,7 +11,7 @@
   Defaults keep the previous ranking byte-identical (`legacy = true`); the
   new layers sit on top of the unchanged BM25 skeleton.
 - Tool-search trail: every `find`/`call`/`refresh` is recorded to
-  `~/.local/share/lean-ctx/tool-search.jsonl` (query text per
+  `~/.local/state/lean-ctx/tool-search.jsonl` (query text per
   `trail_query`, shown + deep candidate handles, per-call outcome) with
   per-call attribution; new `ctx_tools` actions `stats` (miss classes,
   T1–T3, registry), `status` (effective config, key validation, semantic
