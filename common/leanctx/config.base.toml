@@ -114,5 +114,10 @@ min_relative_score = 0.0
 trail_query = "full"
 trail_max_lines = 4000
 
+# Flip 1 (22.12): v2 lexics + keys on for ZCode only; semantic stays off until
+# its weight/min_cos are calibrated. Other profiles keep legacy = true.
+[profiles.harr-zcode.gateway.search]
+legacy = false
+
 # Downstream servers are rendered from common/mcp/registry.json.
 # {{HARR_GATEWAY_SERVERS}}
