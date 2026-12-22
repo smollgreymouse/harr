@@ -6,7 +6,7 @@ files, suit cases and metrics facts, all after explicit user request.
 
 ## Sources (read-only)
 
-- Trail: `~/.local/share/lean-ctx/tool-search.jsonl` (+ `.old`), one JSON
+- Trail: `~/.local/state/lean-ctx/tool-search.jsonl` (+ `.old`), one JSON
   line per find/call/refresh, UTC. `query` follows `trail_query`
   (full|tokens|none).
 - Live ranker state: `ctx_tools {"action":"status"}` — effective settings,
@@ -60,7 +60,7 @@ files, suit cases and metrics facts, all after explicit user request.
 
 Trail window (replace PREFIX with the UTC date prefix):
 ```
-jq -r 'select(.event=="call") | .handle' ~/.local/share/lean-ctx/tool-search.jsonl | sort | uniq -c | sort -rn | head
+jq -r 'select(.event=="call") | .handle' ~/.local/state/lean-ctx/tool-search.jsonl | sort | uniq -c | sort -rn | head
 ```
 Status and stats are single ctx_tools calls — run them verbatim:
 ```

@@ -22,4 +22,4 @@ expect = "grafana::search_dashboards"
 
 [[cases]]
 query = "find jira issues about timeout"
-expect = "jira::search"
+expect = "jira::jira_search"

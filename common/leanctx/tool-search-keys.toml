@@ -27,7 +27,7 @@ keys = [
 ]
 
 [[search_keys]]
-handle = "jira::search"
+handle = "jira::jira_search"
 keys = [
     "find jira issues",
     "search tickets",
