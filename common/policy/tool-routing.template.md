@@ -4,9 +4,12 @@
 <!-- harr-host:codex:start -->
 - Investigation uses MCP; editing uses the native host editor.
 <!-- harr-host:codex:end -->
-<!-- harr-host:zcode,opencode:start -->
+<!-- harr-host:opencode:start -->
 - Investigation reads/searches/globs use native host tools and edits use the native editor. LeanCTX advertises ctx_shell, ctx_tools (CodeGraph/service gateway), and ctx_call (archived shell recovery, the known non-editing memory capabilities ctx_knowledge, ctx_memory, ctx_session, ctx_summary, ctx_package, and policy-authorized read-only graph and URL fallbacks below). Strict Workspace mode also adds its own read-only authority diagnostics; memory capabilities are deliberately not advertised directly and live behind ctx_call. Tool visibility and policy must match.
-<!-- harr-host:zcode,opencode:end -->
+<!-- harr-host:opencode:end -->
+<!-- harr-host:zcode:start -->
+- Investigation reads use native Read and edits use the native editor. ZCode's embedded-search runtime withholds native Grep/Glob tools, so content search and path discovery use `rg`/`grep`/`find` through `{{CTX_SHELL}}` (never native Bash). LeanCTX advertises ctx_shell, ctx_tools (CodeGraph/service gateway), and ctx_call (archived shell recovery, the known non-editing memory capabilities ctx_knowledge, ctx_memory, ctx_session, ctx_summary, ctx_package, and policy-authorized read-only graph and URL fallbacks below). Strict Workspace mode also adds its own read-only authority diagnostics; memory capabilities are deliberately not advertised directly and live behind ctx_call. Tool visibility and policy must match.
+<!-- harr-host:zcode:end -->
 - Harr-managed specialized MCPs stay behind LeanCTX; unrelated third-party MCPs/skills may coexist globally and follow their own explicit rules.
 - Select applicable skills automatically from the task and the skill's usage criteria. When a skill matches, load its `SKILL.md` before the steps it governs, then read the references those steps need. A skill name in the request is optional for automatic selection. Honor each skill's explicit invocation and authorization requirements.
 - Harr memory workflow: recipes over research — one recall before a repeatable operation, one remember after a verified success.
@@ -27,11 +30,16 @@
 - Keep investigation output bounded: search/glob with a focused query and result cap, then narrow `{{CTX_READ}}` ranges. If a tool reports truncation, refine the query or read the cited range instead of repeating or widening the same request. Avoid dumping whole files, broad repository listings, or large `{{CTX_TOOLS}}` results into model context unless the full result is required.
 - `{{CTX_SHELL}}` is for operations whose semantics are genuinely shell/CLI based (Git, builds, tests, generators, package/project commands, Harr bridges), not the default code-reading/search path. Keep shell commands single-purpose and avoid multi-stage pipelines when a native `ctx_*` operation exists.
 <!-- harr-host:codex:end -->
-<!-- harr-host:zcode,opencode:start -->
+<!-- harr-host:opencode:start -->
 - For literal/content lookup after the required CodeGraph step (or when CodeGraph is not applicable), prefer `{{CTX_SEARCH}}`; for filename discovery prefer `{{CTX_GLOB}}`; then use `{{CTX_READ}}` with a narrow line/range request for only the needed sections.
 - Keep investigation output bounded: search/glob with a focused query and result cap, then narrow `{{CTX_READ}}` ranges. If a tool reports truncation, refine the query or read the cited range instead of repeating or widening the same request. Avoid dumping whole files, broad repository listings, or large `{{CTX_TOOLS}}` results into model context unless the full result is required.
 - `{{CTX_SHELL}}` is for operations whose semantics are genuinely shell/CLI based (Git, builds, tests, generators, package/project commands, Harr bridges), not the default code-reading/search path. Keep shell commands single-purpose. Recover archived output through ctx_call with name=ctx_expand and the returned archive id; known non-editing memory capabilities (ctx_knowledge, ctx_memory, ctx_session, ctx_summary, ctx_package) and policy-authorized read-only graph and URL fallbacks below are also invoked through ctx_call; never infer omitted output or use ctx_call for ordinary file reading, search, edits, shell work, or unknown capabilities.
-<!-- harr-host:zcode,opencode:end -->
+<!-- harr-host:opencode:end -->
+<!-- harr-host:zcode:start -->
+- For literal/content lookup after the required CodeGraph step (or when CodeGraph is not applicable), use `rg` or `grep` through `{{CTX_SHELL}}` with a focused query and result cap; for filename discovery use `find` or `rg --files` through `{{CTX_SHELL}}`; then use native Read with a narrow line/range request for only the needed sections. Do not route content search or path discovery through native Bash, and do not expect native Grep/Glob tools: ZCode withholds them in embedded-search mode.
+- Keep investigation output bounded: search with a focused query and result cap, then narrow native Read ranges. If a tool reports truncation, refine the query or read the cited range instead of repeating or widening the same request. Avoid dumping whole files, broad repository listings, or large `{{CTX_TOOLS}}` results into model context unless the full result is required.
+- `{{CTX_SHELL}}` is for operations whose semantics are genuinely shell/CLI based (Git, builds, tests, generators, package/project commands, Harr bridges) and is the ZCode route for content search and path discovery; keep shell commands single-purpose. Recover archived output through ctx_call with name=ctx_expand and the returned archive id; known non-editing memory capabilities (ctx_knowledge, ctx_memory, ctx_session, ctx_summary, ctx_package) and policy-authorized read-only graph and URL fallbacks below are also invoked through ctx_call; never infer omitted output or use ctx_call for ordinary file reading, search, edits, shell work, or unknown capabilities.
+<!-- harr-host:zcode:end -->
 <!-- harr-host:codex,opencode:start -->
 - A Git worktree or checkout created during this session for in-scope implementation is a newly known working root, not automatically a LeanCTX-authorized root. Immediately after a successful `git worktree add` (including `harr git worktree add`), BEFORE reading/searching or running commands in that checkout, register its exact absolute path using direct `harr-workspace::workspace_get` followed by add-only `harr-workspace::workspace_sync` (`project` = existing session primary/project root; `paths` = [new checkout path]). Verify the new root appears active via `workspace_get`. This is a continuation of the user-authorized worktree task; do not register unrelated locations or broad parents. If Workspace control fails, stop work in the new checkout and report the blocker; never use native shell search/read as a workaround. Use the `harr-workspace` skill for the complete registration workflow.
 - Exception: Harr Workspace authority control must not route through LeanCTX. Prefer the direct `harr-workspace` MCP (`workspace_get` / add-only `workspace_sync`). If that direct MCP is unavailable, `harr workspace show|list|add|remove|sync` may run through the host client's native shell only when the host sandbox permits Harr config access. Never use `{{CTX_SHELL}}` or `ctx_workspace_*` to bootstrap Workspace authority, and never weaken the sandbox to make the fallback work.
@@ -85,10 +93,14 @@
 - Use `{{CTX_READ}}` only for missing exact evidence; `{{CTX_SEARCH}}` only for a concrete unresolved text/symbol question; `{{CTX_GLOB}}` only for a narrowly scoped unknown path; `{{CTX_SHELL}}` only for runtime/command evidence plus Git and Kubernetes operations.
 - For code, locate symbols/structure with CodeGraph, then `{{CTX_READ}}` only for needed line ranges (`lines=`); avoid whole-file reads when scope is known. If output says `truncated`, read missing relevant ranges before drawing conclusions. Keep the 4096-token LeanCTX budget.
 <!-- harr-host:codex:end -->
-<!-- harr-host:zcode,opencode:start -->
+<!-- harr-host:opencode:start -->
 - Use `{{CTX_READ}}` for exact evidence, `{{CTX_SEARCH}}` for a concrete unresolved text/symbol question, `{{CTX_GLOB}}` for a narrowly scoped unknown path, and `{{CTX_SHELL}}` for runtime/command evidence plus Git and Kubernetes operations.
 - For code, locate symbols/structure with CodeGraph first, then `{{CTX_READ}}` only for needed line ranges; avoid whole-file reads when scope is known.
-<!-- harr-host:zcode,opencode:end -->
+<!-- harr-host:opencode:end -->
+<!-- harr-host:zcode:start -->
+- Use native Read for exact evidence, `rg`/`grep`/`find` through `{{CTX_SHELL}}` for a concrete unresolved text/symbol question or a narrowly scoped unknown path, and `{{CTX_SHELL}}` for runtime/command evidence plus Git and Kubernetes operations.
+- For code, locate symbols/structure with CodeGraph first, then native Read only for needed line ranges; avoid whole-file reads when scope is known.
+<!-- harr-host:zcode:end -->
 - Never do broad repository inventory after CodeGraph. Do not duplicate one Harr-managed investigation through gateway and a direct MCP; Harr-managed direct MCPs are diagnostic/on-demand bypasses only.
 <!-- harr-host:codex:start -->
 - Use `{{CTX_CALL}}` only for a known, non-editing LeanCTX capability with no direct `ctx_*` route. Never use it to edit workspace files or discover edit/patch tools; use the native host editor directly.

@@ -469,8 +469,10 @@ assert zcfg['mcp']['servers']['lean-ctx']['args'][1:] == ['zcode', str(lean)]
 assert 'harr-workspace' not in zcfg['mcp']['servers']
 PY
 
-# ZCode policy: native-first investigation, minimal MCP surface, no direct workspace MCP.
-grep -q "Investigation reads/searches/globs use native host tools" "${HARR_ZCODE_HOME}/AGENTS.md"
+# ZCode policy: native Read/editor with ctx_shell search, minimal MCP surface, no direct workspace MCP.
+grep -Fq 'Investigation reads use native Read and edits use the native editor.' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq "ZCode's embedded-search runtime withholds native Grep/Glob tools" "${HARR_ZCODE_HOME}/AGENTS.md"
+! grep -q 'native Read/Grep/Glob' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'Use native Bash only for the Harr Workspace authority commands' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'Run all other shell and CLI commands through mcp__lean-ctx__ctx_shell.' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'If ctx_shell rejects a command, use a sanctioned form instead and stay on ctx_shell' "${HARR_ZCODE_HOME}/AGENTS.md"
