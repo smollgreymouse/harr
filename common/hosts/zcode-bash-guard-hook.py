@@ -39,9 +39,10 @@ _GIT_MSG = (
     "is unavailable, report the blocker to the user."
 )
 _READ_MSG = (
-    "harr guard: reads and listings do not use native Bash. Use native Read for file contents, native "
-    "Grep for content search, native Glob for paths; git history views go through "
-    "mcp__lean-ctx__ctx_shell. If ctx_shell is unavailable, report the blocker to the user."
+    "harr guard: reads and listings do not use native Bash. Use native Read for file contents; "
+    "content search and path discovery run through mcp__lean-ctx__ctx_shell (rg/grep/find), and "
+    "git history views also go through mcp__lean-ctx__ctx_shell. If ctx_shell is unavailable, "
+    "report the blocker to the user."
 )
 _SCRIPT_MSG = (
     "harr guard: scripts do not run in native Bash. Save the script to a file and run it by absolute "

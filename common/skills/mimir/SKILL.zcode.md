@@ -54,8 +54,9 @@ keys.
   counts as an answer. Recall first; a complete recipe ends the job.
 - Stage 1 — Links map: inventory roots (`workspace_get`, neighbors under
   `~/Projects`; add-only `workspace_sync` when a root is missing). Per
-  boundary, in order: CodeGraph explore → grep configs for hosts/URLs/ports/
-  k8s namespaces → git remotes (`harr git`) → CI triggers (`gitlab::*`) →
+  boundary, in order: CodeGraph explore → search configs (`ctx_shell` `rg`) for
+  hosts/URLs/ports/k8s namespaces → git remotes (`harr git`) → CI triggers
+  (`gitlab::*`) →
   runtime (`harr kubectl` svc/ingress; kibana/grafana cross-references).
   Artifact: a `links` fact (≤300 Б, key `link-<from>-<to>`) — playbook in
   `references/links-map.md`.
