@@ -1,9 +1,9 @@
 # Harr component installation and version status.
 
 readonly HARR_LEANCTX_VERSION="3.11.0"
-readonly HARR_LEANCTX_BUILD="3.11.0-harr-unified.15"
-readonly HARR_LEANCTX_ID="harr-v3.11.0-unified.15@8be85e5026c9"
-readonly HARR_LEANCTX_RELEASE_TAG="harr-v3.11.0-unified.15"
+readonly HARR_LEANCTX_BUILD="3.11.0-harr-unified.16"
+readonly HARR_LEANCTX_ID="harr-v3.11.0-unified.16@5972a5fd1141"
+readonly HARR_LEANCTX_RELEASE_TAG="harr-v3.11.0-unified.16"
 readonly HARR_LEANCTX_REPO="smollgreymouse/lean-ctx"
 
 write_runtime_env() {
