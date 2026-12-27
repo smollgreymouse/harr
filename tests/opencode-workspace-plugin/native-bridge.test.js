@@ -433,6 +433,85 @@ test("native bridge: default canonicalize, wrapped list shapes, apply failures d
   }
 });
 
+test("native bridge: fork worktree rescan on scan triggers only", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const refreshCalls = [];
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const ctx = {
+      reference: {
+        async list() {
+          return { data: [] };
+        },
+      },
+      session: {
+        async list() {
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt } }] };
+        },
+      },
+      worktree: {
+        async refresh(input) {
+          refreshCalls.push(input);
+          if (refreshCalls.length === 1) throw new Error("git boom");
+        },
+        async list() {
+          return { data: refreshCalls.length >= 2 ? [{ directory: f.featureWt }] : [] };
+        },
+      },
+      event: {
+        subscribe(options) {
+          return stream.subscribe(options);
+        },
+      },
+    };
+    const bridge = createWorkspaceNativeBridge({
+      ctx,
+      identity: f.identity,
+      options: { pollIntervalMs: 3600000, debounceMs: 5 },
+      diagnostics,
+      canonicalize,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {
+        timers.intervalCleared = true;
+      },
+      setTimeoutFn: (fn) => {
+        timers.flush = fn;
+        return timers.timer;
+      },
+      clearTimeoutFn: () => {
+        timers.flush = null;
+      },
+    });
+
+    // Initial trigger rescans: first refresh attempt fails -> warn, list still consulted.
+    assert.equal(await bridge.start(), true);
+    assert.deepEqual(refreshCalls, [{ projectID: "proj-1" }]);
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.worktree-refresh-error"));
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.observed"));
+
+    // Event trigger: no rescan — the registry is already fresh behind the event.
+    stream.push("session.root_selection.updated");
+    await settle();
+    timers.flush();
+    await settle();
+    assert.equal(refreshCalls.length, 1);
+
+    // Poll trigger: rescan again, succeeds, discovered worktree lands in pending.
+    const after = await bridge.refresh("poll");
+    assert.equal(refreshCalls.length, 2);
+    assert.deepEqual(refreshCalls[1], { projectID: "proj-1" });
+    assert.equal(after.ok, true);
+    assert.ok(after.pending.some((entry) => entry.canonical === f.featureWt));
+    bridge.cleanup();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("native core helpers: merge priority, store diff, WAL roundtrip", () => {
   const merge = mergeNativeDirs(
     [

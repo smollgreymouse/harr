@@ -105,7 +105,7 @@ export function createWorkspaceNativeBridge({
     return store ? JSON.stringify({ id: store.id, revision: store.revision }) : null;
   }
 
-  async function collect() {
+  async function collect(rescan = false) {
     const entries = [{ path: identity.project, origin: "primary" }];
     const projectIDs = new Set();
 
@@ -137,8 +137,18 @@ export function createWorkspaceNativeBridge({
 
     // Worktree candidates of every involved project (native per-session
     // candidates; external git worktrees appear via refresh/poll, fork-native
-    // ones also via worktree.updated).
+    // ones also via worktree.updated). On scan triggers the fork's
+    // worktree.refresh({projectID}) re-discovers external git worktrees into
+    // its own registry first — the bridge never runs git itself, so the
+    // worktree model stays wholly in the fork.
     for (const projectID of projectIDs) {
+      if (rescan && typeof ctx?.worktree?.refresh === "function") {
+        try {
+          await ctx.worktree.refresh({ projectID });
+        } catch (error) {
+          diagnostics?.warn?.("bridge.worktree-refresh-error", `Cannot re-discover worktrees of ${projectID}: ${error?.message || error}`);
+        }
+      }
       try {
         if (typeof ctx?.worktree?.list === "function") {
           for (const directory of normalizeWorktreeList(await ctx.worktree.list({ projectID }))) {
@@ -157,7 +167,7 @@ export function createWorkspaceNativeBridge({
     if (closed) return { ok: false, status: "closed" };
     let collected;
     try {
-      collected = await collect();
+      collected = await collect(reason === "initial" || reason === "poll" || reason === "rpc");
       stats.collects += 1;
     } catch (error) {
       snapshot = { ...snapshot, status: "unavailable", error: String(error?.message || error), collectedAt: now().toISOString() };
