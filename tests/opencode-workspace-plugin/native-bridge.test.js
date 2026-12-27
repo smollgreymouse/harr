@@ -334,6 +334,105 @@ test("native bridge rpc: workspace.refresh returns observe-mode summary", async 
   }
 });
 
+test("native bridge: default canonicalize, wrapped list shapes, apply failures degrade without crashing", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [f.extra1] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    // Regression 1.4.5-a: index.js never passed canonicalize — the bridge must
+    // work with its built-in canonicalizer instead of crashing before the WAL.
+    // Regression 1.4.5-b: session.list and worktree.list answer wrapped shapes.
+    const ctx = {
+      reference: {
+        async list() {
+          return { data: [{ name: "user-static", path: f.userRef }] };
+        },
+      },
+      session: {
+        async list() {
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1" } } }] };
+        },
+      },
+      worktree: {
+        async list() {
+          return { data: [{ directory: f.featureWt }] };
+        },
+      },
+      event: {
+        subscribe(options) {
+          return stream.subscribe(options);
+        },
+      },
+    };
+    const bridge = createWorkspaceNativeBridge({
+      ctx,
+      identity: f.identity,
+      options: { pollIntervalMs: 3600000, debounceMs: 5 },
+      diagnostics,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {
+        timers.intervalCleared = true;
+      },
+      setTimeoutFn: (fn) => {
+        timers.flush = fn;
+        return timers.timer;
+      },
+      clearTimeoutFn: () => {
+        timers.flush = null;
+      },
+    });
+    assert.equal(await bridge.start(), true);
+    const snap = bridge.getSnapshot();
+    assert.equal(snap.status, "active");
+    const dirSet = new Set(snap.dirs.map((dir) => dir.canonical));
+    assert.ok(dirSet.has(f.userRef));
+    assert.ok(dirSet.has(f.mainWt));
+    assert.ok(dirSet.has(f.featureWt));
+    assert.ok(fs.existsSync(bridgeWalPath(f.identity)));
+
+    // Regression 1.4.5-c: an applyState crash must degrade the snapshot, keep
+    // the WAL untouched, and let the next refresh recover the full flow.
+    let throwOnce = true;
+    const flakyBridge = createWorkspaceNativeBridge({
+      ctx,
+      identity: f.identity,
+      options: { pollIntervalMs: 3600000, debounceMs: 5 },
+      diagnostics,
+      canonicalize: (raw) => {
+        if (throwOnce) throw new Error("boom");
+        return canonicalize(raw);
+      },
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {},
+      setTimeoutFn: (fn) => {
+        timers.flush = fn;
+        return timers.timer;
+      },
+      clearTimeoutFn: () => {
+        timers.flush = null;
+      },
+    });
+    const failed = await flakyBridge.refresh("initial");
+    assert.equal(failed.ok, false);
+    assert.equal(failed.status, "unavailable");
+    assert.equal(failed.error, "boom");
+    assert.equal(flakyBridge.getSnapshot().status, "unavailable");
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.apply-error"));
+    throwOnce = false;
+    const recovered = await flakyBridge.refresh("poll");
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.status, "active");
+    assert.ok(recovered.pending.some((entry) => entry.canonical === f.featureWt));
+    flakyBridge.cleanup();
+    bridge.cleanup();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("native core helpers: merge priority, store diff, WAL roundtrip", () => {
   const merge = mergeNativeDirs(
     [
