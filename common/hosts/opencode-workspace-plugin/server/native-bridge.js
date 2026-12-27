@@ -49,6 +49,35 @@ function normalizeSessionList(result) {
 }
 
 /**
+ * Resolve `outcome` when `call` settles ("ok" / the error), or "timeout"
+ * after `ms`. The underlying call keeps running either way — the caller
+ * guards re-entry with its own in-flight flag.
+ */
+function raceWithTimeout(call, ms, setTimeoutFn, clearTimeoutFn) {
+  let timer = null;
+  let outcome = "timeout";
+  const delay = new Promise((resolve) => {
+    timer = setTimeoutFn(resolve, Number.isInteger(ms) && ms > 0 ? ms : 10000);
+    if (timer && typeof timer.unref === "function") timer.unref();
+  });
+  const watched = Promise.resolve()
+    .then(() => call)
+    .then(
+      () => {
+        outcome = "ok";
+      },
+      (error) => {
+        outcome = error;
+      },
+    );
+  const settled = Promise.race([watched, delay]).then(() => {
+    if (timer) clearTimeoutFn(timer);
+    return outcome;
+  });
+  return { settled, watched };
+}
+
+/**
  * Observe-only native-side bridge.
  *
  * Mirrors the fork's native multi-root state (session main selection,
@@ -85,6 +114,7 @@ export function createWorkspaceNativeBridge({
   let lastHash = null;
   let lastStoreKey = null;
   let lastPendingKey = null;
+  let scanInFlight = null;
   let snapshot = {
     status: "unavailable",
     error: "not-started",
@@ -141,12 +171,30 @@ export function createWorkspaceNativeBridge({
     // worktree.refresh({projectID}) re-discovers external git worktrees into
     // its own registry first — the bridge never runs git itself, so the
     // worktree model stays wholly in the fork.
+    //
+    // DEADLOCK GUARD (live 1.4.7 report): Worktree.refresh internally awaits
+    // plugin activation of the location (strategies may come from plugins).
+    // Calling it during plugin setup (init) self-deadlocks, and on an
+    // unactivated headless location it never returns. So: never rescan on
+    // init, race every rescan against a timeout, and never overlap scans.
     for (const projectID of projectIDs) {
-      if (rescan && typeof ctx?.worktree?.refresh === "function") {
+      if (rescan && !scanInFlight && typeof ctx?.worktree?.refresh === "function") {
         try {
-          await ctx.worktree.refresh({ projectID });
+          const scan = raceWithTimeout(ctx.worktree.refresh({ projectID }), options.scanTimeoutMs, setTimeoutFn, clearTimeoutFn);
+          const scanSettled = scan.watched.then(() => {}, () => {});
+          scanInFlight = scanSettled;
+          scanSettled.then(() => {
+            if (scanInFlight === scanSettled) scanInFlight = null;
+          });
+          const outcome = await scan.settled;
+          if (outcome === "timeout") {
+            diagnostics?.debug?.("bridge.worktree-refresh-timeout", `Worktree re-discovery of ${projectID} did not settle within the scan timeout; retrying on the next scan trigger`);
+          } else if (outcome !== "ok") {
+            diagnostics?.warn?.("bridge.worktree-refresh-error", `Cannot re-discover worktrees of ${projectID}: ${outcome?.message || outcome}`);
+          }
         } catch (error) {
-          diagnostics?.warn?.("bridge.worktree-refresh-error", `Cannot re-discover worktrees of ${projectID}: ${error?.message || error}`);
+          scanInFlight = null;
+          diagnostics?.warn?.("bridge.worktree-refresh-error", `Cannot start worktree re-discovery of ${projectID}: ${error?.message || error}`);
         }
       }
       try {
@@ -167,7 +215,7 @@ export function createWorkspaceNativeBridge({
     if (closed) return { ok: false, status: "closed" };
     let collected;
     try {
-      collected = await collect(reason === "initial" || reason === "poll" || reason === "rpc");
+      collected = await collect(reason === "poll" || reason === "rpc");
       stats.collects += 1;
     } catch (error) {
       snapshot = { ...snapshot, status: "unavailable", error: String(error?.message || error), collectedAt: now().toISOString() };

@@ -487,10 +487,10 @@ test("native bridge: fork worktree rescan on scan triggers only", async () => {
       },
     });
 
-    // Initial trigger rescans: first refresh attempt fails -> warn, list still consulted.
+    // Init does NOT rescan (deadlock guard: Worktree.refresh awaits plugin
+    // activation, which cannot have completed during plugin setup).
     assert.equal(await bridge.start(), true);
-    assert.deepEqual(refreshCalls, [{ projectID: "proj-1" }]);
-    assert.ok(diagnostics.all().some((event) => event.code === "bridge.worktree-refresh-error"));
+    assert.deepEqual(refreshCalls, []);
     assert.ok(diagnostics.all().some((event) => event.code === "bridge.observed"));
 
     // Event trigger: no rescan — the registry is already fresh behind the event.
@@ -498,15 +498,97 @@ test("native bridge: fork worktree rescan on scan triggers only", async () => {
     await settle();
     timers.flush();
     await settle();
-    assert.equal(refreshCalls.length, 1);
+    assert.equal(refreshCalls.length, 0);
 
-    // Poll trigger: rescan again, succeeds, discovered worktree lands in pending.
+    // Poll trigger #1: rescan attempted, its failure degrades to a warn while
+    // list is still consulted.
+    const first = await bridge.refresh("poll");
+    assert.equal(refreshCalls.length, 1);
+    assert.deepEqual(refreshCalls[0], { projectID: "proj-1" });
+    assert.equal(first.ok, true);
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.worktree-refresh-error"));
+
+    // Poll trigger #2: rescan succeeds, discovered worktree lands in pending.
     const after = await bridge.refresh("poll");
     assert.equal(refreshCalls.length, 2);
     assert.deepEqual(refreshCalls[1], { projectID: "proj-1" });
     assert.equal(after.ok, true);
     assert.ok(after.pending.some((entry) => entry.canonical === f.featureWt));
     bridge.cleanup();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge: hanging worktree rescan times out and never overlaps", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [] });
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const refreshCalls = [];
+    let releaseScan = null;
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const ctx = {
+      reference: {
+        async list() {
+          return { data: [] };
+        },
+      },
+      session: {
+        async list() {
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt } }] };
+        },
+      },
+      worktree: {
+        refresh(input) {
+          refreshCalls.push(input);
+          return new Promise((resolve) => {
+            releaseScan = resolve;
+          });
+        },
+        async list() {
+          return { data: [{ directory: f.featureWt }] };
+        },
+      },
+    };
+    // Real timers throughout: the scan timeout race needs genuine milliseconds.
+    // The scan timer is unref'd (production never relies on it for liveness),
+    // so the test holds a ref'd keepalive interval while awaiting the race.
+    const keepalive = setInterval(() => {}, 500);
+    const bridge = createWorkspaceNativeBridge({
+      ctx,
+      identity: f.identity,
+      options: { pollIntervalMs: 3600000, debounceMs: 5, scanTimeoutMs: 60 },
+      diagnostics,
+      canonicalize,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {
+        timers.intervalCleared = true;
+      },
+    });
+
+    // Poll #1: rescan starts and hangs; the race times out, observation still
+    // completes with the registry list.
+    const first = await bridge.refresh("poll");
+    assert.equal(first.ok, true);
+    assert.equal(refreshCalls.length, 1);
+    assert.ok(first.pending.some((entry) => entry.canonical === f.featureWt));
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.worktree-refresh-timeout"));
+
+    // Poll #2 while the first scan is still hanging: no new rescan starts.
+    const second = await bridge.refresh("poll");
+    assert.equal(refreshCalls.length, 1);
+    assert.equal(second.ok, true);
+
+    // Release the hanging scan; the next poll may rescan again.
+    releaseScan();
+    await settle();
+    const third = await bridge.refresh("poll");
+    assert.equal(refreshCalls.length, 2);
+    assert.equal(third.ok, true);
+    bridge.cleanup();
+    clearInterval(keepalive);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
