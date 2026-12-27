@@ -1,0 +1,376 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+import { createWorkspaceNativeBridge } from "../../common/hosts/opencode-workspace-plugin/server/native-bridge.js";
+import { registerWorkspaceRpc } from "../../common/hosts/opencode-workspace-plugin/server/rpc.js";
+import { createDiagnostics } from "../../common/hosts/opencode-workspace-plugin/core/diagnostics.js";
+import { mergeNativeDirs, diffAgainstStore, writeBridgeWal, readBridgeWal } from "../../common/hosts/opencode-workspace-plugin/core/native.js";
+
+function tempRoot() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "harr-opencode-plugin-bridge-"));
+}
+
+function canonicalize(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+}
+
+function makeFixture(root) {
+  const project = path.join(root, "project");
+  const extra1 = path.join(root, "extra1");
+  const userRef = path.join(root, "user-ref");
+  const mainWt = path.join(root, "main-wt");
+  const featureWt = path.join(root, "feature-wt");
+  fs.mkdirSync(path.join(project, ".git"), { recursive: true });
+  fs.mkdirSync(extra1, { recursive: true });
+  fs.mkdirSync(userRef, { recursive: true });
+  fs.mkdirSync(mainWt, { recursive: true });
+  fs.mkdirSync(featureWt, { recursive: true });
+  const digest = "0123456789abcdef01234567";
+  const identity = {
+    project: fs.realpathSync(project),
+    digest,
+    configHome: path.join(root, "config"),
+    stateHome: path.join(root, "state"),
+    storeDir: path.join(root, "config", "harr", "workspaces"),
+    storePath: path.join(root, "config", "harr", "workspaces", `${digest}.json`),
+    sidecarDir: path.join(root, "state", "harr", "opencode-refs"),
+    sidecarPath: path.join(root, "state", "harr", "opencode-refs", `${digest}.json`),
+    logPath: path.join(root, "state", "harr", "opencode-refs", "opencode-workspace-plugin.log"),
+  };
+  fs.mkdirSync(identity.storeDir, { recursive: true });
+  return {
+    project: identity.project,
+    extra1: fs.realpathSync(extra1),
+    userRef: fs.realpathSync(userRef),
+    mainWt: fs.realpathSync(mainWt),
+    featureWt: fs.realpathSync(featureWt),
+    identity,
+  };
+}
+
+function writeStore(identity, { id = "workspace-uuid", revision = 1, primary, additional }) {
+  fs.writeFileSync(identity.storePath, JSON.stringify({ id, revision, primary, additional }));
+}
+
+function bridgeWalPath(identity) {
+  return path.join(identity.sidecarDir, `${identity.digest}.bridge-wal.json`);
+}
+
+function makeEventStream() {
+  const queue = [];
+  let notify = null;
+  let subscribed = null;
+  return {
+    types: null,
+    aborted: false,
+    subscribe({ types, signal }) {
+      this.types = types;
+      subscribed = this;
+      signal?.addEventListener("abort", () => {
+        this.aborted = true;
+        if (notify) notify();
+      });
+      const self = this;
+      return {
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              if (queue.length) return Promise.resolve({ value: queue.shift(), done: false });
+              if (self.aborted) return Promise.resolve({ done: true });
+              return new Promise((resolve) => {
+                notify = () => {
+                  notify = null;
+                  if (queue.length) resolve({ value: queue.shift(), done: false });
+                  else resolve({ done: true });
+                };
+              });
+            },
+          };
+        },
+      };
+    },
+    push(type) {
+      queue.push({ type });
+      if (notify) notify();
+    },
+    get wasSubscribed() {
+      return subscribed !== null;
+    },
+  };
+}
+
+function makeNativeContext(fixture, stream) {
+  const worktreeInputs = [];
+  return {
+    reference: {
+      async list() {
+        return { data: [{ name: "user-static", path: fixture.userRef }] };
+      },
+    },
+    session: {
+      async list() {
+        return [
+          { projectID: "proj-1", location: { directory: fixture.mainWt, project: { id: "proj-1" } } },
+        ];
+      },
+    },
+    worktree: {
+      async list(input) {
+        worktreeInputs.push(input);
+        return { worktrees: [{ directory: fixture.featureWt }] };
+      },
+    },
+    event: {
+      subscribe(options) {
+        return stream.subscribe(options);
+      },
+    },
+    get worktreeInputs() {
+      return worktreeInputs;
+    },
+  };
+}
+
+function makeBridge(fixture, ctx, diagnostics, timers) {
+  return createWorkspaceNativeBridge({
+    ctx,
+    identity: fixture.identity,
+    options: { pollIntervalMs: 3600000, debounceMs: 5 },
+    diagnostics,
+    canonicalize,
+    setIntervalFn: () => ({ unref() {} }),
+    clearIntervalFn: () => {
+      timers.intervalCleared = true;
+    },
+    setTimeoutFn: (fn) => {
+      timers.flush = fn;
+      return timers.timer;
+    },
+    clearTimeoutFn: () => {
+      timers.flush = null;
+    },
+  });
+}
+
+async function settle() {
+  for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve));
+}
+
+test("native bridge: initial observation, WAL pending diff, diff-gated refresh", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    // Store already knows extra1; everything native beyond primary+extra1 is pending.
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [f.extra1] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const mockCtx = makeNativeContext(f, stream);
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const bridge = makeBridge(f, mockCtx, diagnostics, timers);
+
+    assert.equal(await bridge.start(), true);
+    assert.equal(stream.wasSubscribed, true);
+    assert.deepEqual(stream.types, [
+      "session.root_selection.updated",
+      "reference.updated",
+      "worktree.updated",
+      "worktree.resolved",
+    ]);
+    assert.deepEqual(mockCtx.worktreeInputs, [{ projectID: "proj-1" }]);
+
+    const snap = bridge.getSnapshot();
+    assert.equal(snap.status, "active");
+    assert.equal(snap.primary, f.project);
+    const dirSet = new Set(snap.dirs.map((dir) => dir.canonical));
+    assert.ok(dirSet.has(f.project));
+    assert.ok(dirSet.has(f.userRef));
+    assert.ok(dirSet.has(f.mainWt));
+    assert.ok(dirSet.has(f.featureWt));
+    const origins = new Map(snap.dirs.map((dir) => [dir.canonical, dir.origin]));
+    assert.equal(origins.get(f.mainWt), "selection");
+    assert.equal(origins.get(f.featureWt), "worktree");
+    assert.equal(origins.get(f.userRef), "reference");
+
+    const pending = bridge.getPending();
+    const pendingSet = new Set(pending.map((entry) => entry.canonical));
+    assert.ok(pendingSet.has(f.userRef));
+    assert.ok(pendingSet.has(f.mainWt));
+    assert.ok(pendingSet.has(f.featureWt));
+    assert.ok(!pendingSet.has(f.extra1));
+    assert.ok(!pendingSet.has(f.project));
+
+    const walOnDisk = JSON.parse(fs.readFileSync(bridgeWalPath(f.identity), "utf8"));
+    assert.equal(walOnDisk.schemaVersion, 1);
+    assert.ok(walOnDisk.pending.some((entry) => entry.canonical === f.featureWt));
+
+    // Diff-gate: identical native state and store revision → no change, WAL untouched.
+    const stats1 = bridge.getStats();
+    const walBefore = fs.readFileSync(bridgeWalPath(f.identity), "utf8");
+    const again = await bridge.refresh("poll");
+    assert.equal(again.ok, true);
+    assert.equal(again.changed, false);
+    assert.equal(fs.readFileSync(bridgeWalPath(f.identity), "utf8"), walBefore);
+    assert.ok(bridge.getStats().collects > stats1.collects);
+
+    // Native worktree creation discovered by poll: becomes pending, origin worktree.
+    fs.mkdirSync(path.join(root, "feature-wt2"), { recursive: true });
+    mockCtx.worktree.list = async () => ({ worktrees: [{ directory: f.featureWt }, { directory: path.join(root, "feature-wt2") }] });
+    const after = await bridge.refresh("poll");
+    assert.equal(after.changed, true);
+    assert.ok(after.pending.some((entry) => entry.canonical === fs.realpathSync(path.join(root, "feature-wt2"))));
+
+    bridge.cleanup();
+    assert.equal(timers.intervalCleared, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge: event fast path, fail-closed on broken store, abort on cleanup", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const mockCtx = makeNativeContext(f, stream);
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const bridge = makeBridge(f, mockCtx, diagnostics, timers);
+    await bridge.start();
+
+    // Event fast path: root selection on a fresh worktree path.
+    fs.mkdirSync(path.join(root, "select-wt"), { recursive: true });
+    const selectDir = fs.realpathSync(path.join(root, "select-wt"));
+    mockCtx.session.list = async () => [{ projectID: "proj-1", location: { directory: selectDir } }];
+    stream.push("session.root_selection.updated");
+    await settle();
+    assert.equal(typeof timers.flush, "function");
+    timers.flush();
+    await settle();
+    const snap = bridge.getSnapshot();
+    assert.ok(snap.dirs.some((dir) => dir.canonical === selectDir && dir.origin === "selection"));
+    assert.ok(bridge.getPending().some((entry) => entry.canonical === selectDir));
+
+    // Broken store: fail closed — refresh reports not-ok, WAL keeps its last content.
+    const walBefore = fs.readFileSync(bridgeWalPath(f.identity), "utf8");
+    fs.writeFileSync(f.identity.storePath, "{bad json");
+    const broken = await bridge.refresh("poll");
+    assert.equal(broken.ok, false);
+    assert.equal(broken.storeKnown, false);
+    assert.equal(fs.readFileSync(bridgeWalPath(f.identity), "utf8"), walBefore);
+    assert.ok(diagnostics.all().some((event) => event.code === "store-invalid-json"));
+
+    // Cleanup aborts the event stream.
+    bridge.cleanup();
+    assert.equal(stream.aborted, true);
+    assert.equal(bridge.isClosed(), true);
+    const afterClose = await bridge.refresh("poll");
+    assert.equal(afterClose.status, "closed");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge rpc: workspace.refresh returns observe-mode summary", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 2, primary: f.project, additional: [f.extra1] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const mockCtx = makeNativeContext(f, stream);
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const bridge = makeBridge(f, mockCtx, diagnostics, timers);
+    await bridge.start();
+
+    let registered = null;
+    const rpcCtx = {
+      rpc: {
+        async register(_definition, handlers) {
+          registered = handlers;
+          return { async dispose() {} };
+        },
+      },
+    };
+    const registration = await registerWorkspaceRpc({
+      ctx: rpcCtx,
+      sync: { getSnapshot: () => ({}) },
+      bridge,
+      diagnostics,
+      mode: "observe",
+      loadDefinition: async () => ({ id: "harr-workspace", methods: {}, events: {} }),
+    });
+    assert.ok(registration);
+    const result = await registered["workspace.refresh"]();
+    assert.equal(result.ok, true);
+    assert.equal(result.mode, "observe");
+    assert.equal(result.status, "active");
+    assert.equal(result.snapshot.primary, f.project);
+    assert.ok(result.pending.some((entry) => entry.canonical === f.userRef));
+    assert.equal(result.storeRevision, 2);
+
+    // Disabled bridge degrades to a structured unsupported answer.
+    await registerWorkspaceRpc({
+      ctx: rpcCtx,
+      sync: { getSnapshot: () => ({}) },
+      bridge: null,
+      diagnostics,
+      mode: "disabled",
+      loadDefinition: async () => ({ id: "harr-workspace", methods: {}, events: {} }),
+    });
+    const unsupported = await registered["workspace.refresh"]();
+    assert.equal(unsupported.ok, false);
+    assert.equal(unsupported.status, "unsupported");
+    assert.equal(unsupported.reason, "bridge-disabled");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native core helpers: merge priority, store diff, WAL roundtrip", () => {
+  const merge = mergeNativeDirs(
+    [
+      { path: "/tmp/a", origin: "reference" },
+      { path: "/tmp/a", origin: "worktree" },
+      { path: "/tmp/b/", origin: "selection" },
+      { path: "", origin: "reference" },
+    ],
+    { canonicalize: (p) => path.resolve(p) },
+  );
+  assert.deepEqual(merge.dirs, [
+    { canonical: path.resolve("/tmp/a"), origin: "worktree" },
+    { canonical: path.resolve("/tmp/b"), origin: "selection" },
+  ]);
+  const same = mergeNativeDirs(
+    [
+      { path: "/tmp/b", origin: "selection" },
+      { path: "/tmp/a", origin: "worktree" },
+    ],
+    { canonicalize: (p) => path.resolve(p) },
+  );
+  assert.equal(same.hash, merge.hash);
+  assert.equal(diffAgainstStore(merge.dirs, { ok: false }).storeKnown, false);
+  const diff = diffAgainstStore(merge.dirs, { ok: true, store: { id: "x", revision: 1, primary: path.resolve("/tmp/a"), additional: [path.resolve("/tmp/b")] } });
+  assert.deepEqual(diff.pending, []);
+
+  const root = tempRoot();
+  try {
+    const walPath = path.join(root, "wal.json");
+    writeBridgeWal(walPath, { digest: "d1", pending: [{ canonical: "/tmp/a", origin: "worktree", reason: "poll", ts: "t" }], updatedAt: "t" });
+    const read = readBridgeWal(walPath, "d1");
+    assert.equal(read.ok, true);
+    assert.equal(read.wal.pending.length, 1);
+    assert.equal(readBridgeWal(walPath, "other").ok, false);
+    fs.writeFileSync(walPath, "{bad");
+    assert.equal(readBridgeWal(walPath, "d1").error.code, "bridge-wal-invalid-json");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

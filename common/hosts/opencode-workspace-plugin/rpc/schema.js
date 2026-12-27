@@ -85,6 +85,59 @@ export const workspaceChangedSchema = {
   additionalProperties: false,
 };
 
+export const bridgeDirSchema = {
+  type: "object",
+  properties: {
+    canonical: { type: "string" },
+    origin: { enum: ["primary", "reference", "selection", "worktree"] },
+  },
+  required: ["canonical", "origin"],
+  additionalProperties: false,
+};
+
+export const bridgePendingSchema = {
+  type: "object",
+  properties: {
+    canonical: { type: "string" },
+    origin: { enum: ["primary", "reference", "selection", "worktree"] },
+    reason: { type: "string" },
+    ts: { type: ["string", "null"] },
+  },
+  required: ["canonical", "origin", "reason", "ts"],
+  additionalProperties: false,
+};
+
+export const workspaceRefreshResultSchema = {
+  type: "object",
+  properties: {
+    ok: { type: "boolean" },
+    mode: { enum: ["observe", "disabled"] },
+    status: { enum: ["active", "unavailable", "closed", "unsupported"] },
+    reason: { type: "string" },
+    changed: { type: "boolean" },
+    snapshot: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        error: { type: "string" },
+        primary: { type: "string" },
+        hash: { type: "string" },
+        dirCount: { type: "integer", minimum: 0 },
+        dirs: { type: "array", items: bridgeDirSchema },
+        projectIDs: { type: "array", items: { type: "string" } },
+        collectedAt: { type: ["string", "null"] },
+      },
+      required: ["status", "primary", "hash", "dirCount", "dirs", "projectIDs", "collectedAt"],
+      additionalProperties: false,
+    },
+    pending: { type: "array", items: bridgePendingSchema },
+    storeRevision: { type: ["integer", "null"], minimum: 1 },
+    error: { type: "string" },
+  },
+  required: ["ok", "mode", "status", "reason", "changed", "snapshot", "pending"],
+  additionalProperties: false,
+};
+
 export const HARR_WORKSPACE_RPC_METHODS = Object.freeze({
   "workspace.getSnapshot": {
     input: emptyObjectSchema,
@@ -93,6 +146,10 @@ export const HARR_WORKSPACE_RPC_METHODS = Object.freeze({
   "workspace.getDiagnostics": {
     input: emptyObjectSchema,
     output: diagnosticsOutputSchema,
+  },
+  "workspace.refresh": {
+    input: emptyObjectSchema,
+    output: workspaceRefreshResultSchema,
   },
 });
 
