@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { resolveWorkspaceIdentity } from "../core/identity.js";
+import { resolveWorkspaceIdentity, canonicalPath } from "../core/identity.js";
 import { createDiagnostics } from "../core/diagnostics.js";
 import { createWorkspaceReferenceSync } from "./references.js";
 import { createWorkspaceNativeBridge } from "./native-bridge.js";
@@ -82,6 +82,7 @@ export default {
         diagnostics,
         fs,
         path,
+        canonicalize: (raw) => canonicalPath(raw, { fs, path }),
       });
       await bridge.start();
     }

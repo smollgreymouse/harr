@@ -1,6 +1,7 @@
 import fsDefault from "node:fs";
 import pathDefault from "node:path";
 import { readWorkspaceStore } from "../core/store-reader.js";
+import { canonicalPath } from "../core/identity.js";
 import { readBridgeWal, writeBridgeWal, mergeNativeDirs, diffAgainstStore } from "../core/native.js";
 
 const BRIDGE_EVENT_TYPES = Object.freeze([
@@ -26,8 +27,25 @@ function normalizeMergedList(result) {
 }
 
 function normalizeWorktreeList(result) {
-  const data = Array.isArray(result) ? result : Array.isArray(result?.worktrees) ? result.worktrees : [];
+  const data = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.data)
+      ? result.data
+      : Array.isArray(result?.worktrees)
+        ? result.worktrees
+        : [];
   return data.map((entry) => (typeof entry === "string" ? entry : entry?.directory || entry?.path || ""));
+}
+
+function normalizeSessionList(result) {
+  const data = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.data)
+      ? result.data
+      : Array.isArray(result?.sessions)
+        ? result.sessions
+        : [];
+  return data.filter((session) => session && typeof session === "object");
 }
 
 /**
@@ -46,7 +64,7 @@ export function createWorkspaceNativeBridge({
   diagnostics,
   fs = fsDefault,
   path = pathDefault,
-  canonicalize,
+  canonicalize = (raw) => canonicalPath(raw, { fs: fsDefault, path: pathDefault }),
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
   setTimeoutFn = setTimeout,
@@ -106,7 +124,7 @@ export function createWorkspaceNativeBridge({
     // and the project IDs whose worktrees are part of the allowed set.
     try {
       if (typeof ctx?.session?.list === "function") {
-        for (const session of (await ctx.session.list()) || []) {
+        for (const session of normalizeSessionList(await ctx.session.list())) {
           const directory = session?.location?.directory;
           if (directory) entries.push({ path: directory, origin: "selection" });
           const projectID = session?.projectID || session?.location?.project?.id;
@@ -226,6 +244,12 @@ export function createWorkspaceNativeBridge({
     refreshing = true;
     try {
       return await applyState(reason);
+    } catch (error) {
+      // The bridge must never take the plugin down: observation failures are
+      // diagnostics and a degraded snapshot, the WAL and store stay untouched.
+      snapshot = { ...snapshot, status: "unavailable", error: String(error?.message || error), collectedAt: now().toISOString() };
+      diagnostics?.error?.("bridge.apply-error", `Native observation failed: ${error?.message || error}`);
+      return { ok: false, status: "unavailable", reason, error: String(error?.message || error) };
     } finally {
       refreshing = false;
       if (pendingReason && !closed) {
