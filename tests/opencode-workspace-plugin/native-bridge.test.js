@@ -117,7 +117,8 @@ function makeNativeContext(fixture, stream) {
     session: {
       async list() {
         return [
-          { projectID: "proj-1", location: { directory: fixture.mainWt, project: { id: "proj-1" } } },
+          { projectID: "proj-1", location: { directory: fixture.mainWt, project: { id: "proj-1", canonical: fixture.project } } },
+          { projectID: "foreign-1", location: { directory: path.join(fixture.project, "..", "elsewhere"), project: { id: "foreign-1", canonical: "/tmp/elsewhere" } } },
         ];
       },
     },
@@ -184,6 +185,8 @@ test("native bridge: initial observation, WAL pending diff, diff-gated refresh",
       "worktree.resolved",
     ]);
     assert.deepEqual(mockCtx.worktreeInputs, [{ projectID: "proj-1" }]);
+    // Foreign-project sessions are skipped entirely: no dirs, no worktree queries.
+    assert.ok(!bridge.getSnapshot().dirs.some((dir) => dir.canonical.includes("elsewhere")));
 
     const snap = bridge.getSnapshot();
     assert.equal(snap.status, "active");
@@ -248,7 +251,7 @@ test("native bridge: event fast path, fail-closed on broken store, abort on clea
     // Event fast path: root selection on a fresh worktree path.
     fs.mkdirSync(path.join(root, "select-wt"), { recursive: true });
     const selectDir = fs.realpathSync(path.join(root, "select-wt"));
-    mockCtx.session.list = async () => [{ projectID: "proj-1", location: { directory: selectDir } }];
+    mockCtx.session.list = async () => [{ projectID: "proj-1", location: { directory: selectDir, project: { id: "proj-1", canonical: f.project } } }];
     stream.push("session.root_selection.updated");
     await settle();
     assert.equal(typeof timers.flush, "function");
@@ -353,7 +356,7 @@ test("native bridge: default canonicalize, wrapped list shapes, apply failures d
       },
       session: {
         async list() {
-          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1" } } }] };
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1", canonical: f.project } } }] };
         },
       },
       worktree: {
@@ -450,7 +453,7 @@ test("native bridge: fork worktree rescan on scan triggers only", async () => {
       },
       session: {
         async list() {
-          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt } }] };
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1", canonical: f.project } } }] };
         },
       },
       worktree: {
@@ -537,7 +540,7 @@ test("native bridge: hanging worktree rescan times out and never overlaps", asyn
       },
       session: {
         async list() {
-          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt } }] };
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1", canonical: f.project } } }] };
         },
       },
       worktree: {
@@ -587,6 +590,58 @@ test("native bridge: hanging worktree rescan times out and never overlaps", asyn
     const third = await bridge.refresh("poll");
     assert.equal(refreshCalls.length, 2);
     assert.equal(third.ok, true);
+    bridge.cleanup();
+    clearInterval(keepalive);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge: hanging ctx list surfaces are raced, observation completes", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [] });
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const ctx = {
+      reference: {
+        list() {
+          return new Promise(() => {}); // hang: the 1.4.8 live reload-style hang
+        },
+      },
+      session: {
+        async list() {
+          return { data: [{ projectID: "proj-1", location: { directory: f.mainWt, project: { id: "proj-1", canonical: f.project } } }] };
+        },
+      },
+      worktree: {
+        async list() {
+          return { data: [{ directory: f.featureWt }] };
+        },
+      },
+    };
+    const keepalive = setInterval(() => {}, 500);
+    const bridge = createWorkspaceNativeBridge({
+      ctx,
+      identity: f.identity,
+      options: { pollIntervalMs: 3600000, debounceMs: 5, listTimeoutMs: 60 },
+      diagnostics,
+      canonicalize,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {
+        timers.intervalCleared = true;
+      },
+    });
+
+    assert.equal(await bridge.start(), true);
+    const snap = bridge.getSnapshot();
+    assert.equal(snap.status, "active");
+    const dirSet = new Set(snap.dirs.map((dir) => dir.canonical));
+    assert.ok(dirSet.has(f.mainWt));
+    assert.ok(dirSet.has(f.featureWt));
+    assert.ok(!dirSet.has(f.project) || snap.dirs.some((dir) => dir.canonical === f.project));
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.reference-list-timeout"));
     bridge.cleanup();
     clearInterval(keepalive);
   } finally {

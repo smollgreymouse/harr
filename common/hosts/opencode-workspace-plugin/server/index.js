@@ -62,16 +62,14 @@ export default {
       fs,
       path,
     });
-    const started = await sync.start();
-    if (!started) {
-      sync.cleanup();
-      return () => {};
-    }
-    const permissionRegistration = await registerStrictPermissionHook({
-      ctx,
-      getAllowlist: sync.getAllowlist,
-      diagnostics,
-      enabled: options.strictWorkspaceAccess,
+    // Live 1.4.8 report: ctx.reference.reload can hang during headless
+    // activation (transform registers, reload never settles), and the bridge
+    // must not be gated on the reference sync. Start the sync without
+    // awaiting it, then give it a short grace period before wiring the rest;
+    // the sync keeps running either way and its dispose stays in cleanup().
+    const syncStarted = sync.start().catch((error) => {
+      diagnostics?.warn?.("sync.start-error", `Workspace reference sync failed to start: ${error?.message || error}`);
+      return false;
     });
     let bridge = null;
     if (options.nativeBridge !== "disabled") {
@@ -86,6 +84,24 @@ export default {
       });
       await bridge.start();
     }
+    const started = await Promise.race([
+      syncStarted,
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), 5000);
+        if (typeof timer === "object" && timer && typeof timer.unref === "function") timer.unref();
+      }),
+    ]);
+    if (started === false) {
+      sync.cleanup();
+      if (bridge) bridge.cleanup();
+      return () => {};
+    }
+    const permissionRegistration = await registerStrictPermissionHook({
+      ctx,
+      getAllowlist: sync.getAllowlist,
+      diagnostics,
+      enabled: options.strictWorkspaceAccess,
+    });
     const rpcRegistration = await registerWorkspaceRpc({ ctx, sync, bridge, diagnostics, mode: options.nativeBridge });
     const removeListener = sync.addChangeListener((payload) => {
       try {
