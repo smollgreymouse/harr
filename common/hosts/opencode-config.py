@@ -17,7 +17,7 @@ from common.agents.harness_config import is_enabled as agent_harness_enabled
 MCP_TOOL_TIMEOUT_MS = 1900000
 MIN_OPENCODE_VERSION = (2, 2, 0)
 OPENCODE_PLUGIN_DIRNAME = "opencode-workspace-plugin"
-DEFAULT_PLUGIN_OPTIONS = {"strictWorkspaceAccess": False, "pollIntervalMs": 30000}
+DEFAULT_PLUGIN_OPTIONS = {"strictWorkspaceAccess": False, "pollIntervalMs": 30000, "nativeBridge": "observe"}
 
 
 def default_leanctx_command() -> Path:
@@ -275,6 +275,8 @@ def managed_plugin_options_valid(entry: Any) -> bool:
     if "pollIntervalMs" in options and (
         not isinstance(options["pollIntervalMs"], int) or isinstance(options["pollIntervalMs"], bool) or options["pollIntervalMs"] <= 0
     ):
+        return False
+    if "nativeBridge" in options and options["nativeBridge"] not in ("observe", "disabled"):
         return False
     return True
 

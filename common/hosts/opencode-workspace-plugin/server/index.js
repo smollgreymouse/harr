@@ -3,8 +3,11 @@ import path from "node:path";
 import { resolveWorkspaceIdentity } from "../core/identity.js";
 import { createDiagnostics } from "../core/diagnostics.js";
 import { createWorkspaceReferenceSync } from "./references.js";
+import { createWorkspaceNativeBridge } from "./native-bridge.js";
 import { registerStrictPermissionHook } from "./permissions.js";
 import { registerWorkspaceRpc } from "./rpc.js";
+
+const NATIVE_BRIDGE_MODES = new Set(["observe", "disabled"]);
 
 function normalizeOptions(raw) {
   const value = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
@@ -14,6 +17,10 @@ function normalizeOptions(raw) {
   return {
     pollIntervalMs,
     strictWorkspaceAccess: value.strictWorkspaceAccess === true,
+    // Observe-only default: watch the fork's native multi-root state and
+    // record the store diff into the WAL; never write the store. Flip to a
+    // write mode in a later migration step, never per agent input.
+    nativeBridge: NATIVE_BRIDGE_MODES.has(value.nativeBridge) ? value.nativeBridge : "observe",
   };
 }
 
@@ -66,7 +73,19 @@ export default {
       diagnostics,
       enabled: options.strictWorkspaceAccess,
     });
-    const rpcRegistration = await registerWorkspaceRpc({ ctx, sync, diagnostics });
+    let bridge = null;
+    if (options.nativeBridge !== "disabled") {
+      bridge = createWorkspaceNativeBridge({
+        ctx,
+        identity,
+        options,
+        diagnostics,
+        fs,
+        path,
+      });
+      await bridge.start();
+    }
+    const rpcRegistration = await registerWorkspaceRpc({ ctx, sync, bridge, diagnostics, mode: options.nativeBridge });
     const removeListener = sync.addChangeListener((payload) => {
       try {
         rpcRegistration?.events?.emit?.("workspace.changed", {
@@ -90,6 +109,7 @@ export default {
         // Best-effort cleanup.
       }
       sync.cleanup();
+      if (bridge) bridge.cleanup();
       try {
         if (permissionRegistration && typeof permissionRegistration.dispose === "function") {
           await permissionRegistration.dispose();

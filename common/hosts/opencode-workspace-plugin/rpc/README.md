@@ -61,6 +61,45 @@ LogEvent {
 Events are bounded (in-memory ring buffer) and never contain file contents or
 secrets.
 
+### `workspace.refresh`
+
+Input: `{}`
+
+Output: `WorkspaceRefreshResult`
+
+```text
+WorkspaceRefreshResult {
+  ok: boolean,
+  mode: "observe" | "disabled",
+  status: "active" | "unavailable" | "closed" | "unsupported",
+  reason: string,
+  changed: boolean,
+  snapshot: {
+    status: string,
+    error?: string,
+    primary: string,
+    hash: string,
+    dirCount: number,
+    dirs: [{ canonical: string, origin: "primary" | "reference" | "selection" | "worktree" }],
+    projectIDs: string[],
+    collectedAt: string?
+  },
+  pending: [{ canonical, origin, reason, ts }],
+  storeRevision?: number,
+  error?: string
+}
+```
+
+Forces a full observation of the fork's native multi-root state (session main
+selections, references, worktrees of the involved projects) and returns the
+canonical directory set plus the pending diff against the Workspace store.
+The bridge is observe-only: it never writes the store. `pending` is the exact
+set a later bridge write mode would add, always through the `harr workspace
+sync` CLI path (see the mutation rule below). The refresh + verify step after
+an externally created `git worktree` is `workspace.refresh` followed by
+reading `pending`/diagnostics — it replaces manual path registration for
+OpenCode sessions.
+
 ## Event (v1)
 
 ### `workspace.changed`
