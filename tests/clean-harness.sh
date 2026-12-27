@@ -481,8 +481,14 @@ grep -q 'FIRST investigation call MUST be `mcp__lean-ctx__ctx_tools`' "${HARR_ZC
 grep -Fq 'harr workspace sync <new checkout absolute path>' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'ZCode has no direct `harr-workspace` MCP' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'ZCode native-first routing' "${HARR_ZCODE_HOME}/AGENTS.md"
-grep -Fq 'and the background jobs and timers below; nothing else, including scripts, sed/grep/ls or git.' "${HARR_ZCODE_HOME}/AGENTS.md"
-grep -Fq 'A bare wake timer (sleep N; echo done) may also run this way' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'and the long-running background job below; nothing else, including scripts, sed/grep/ls or git.' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'the harness re-invokes the chat exactly once when it exits' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'never arm bare sleep/wake timers' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'arm at most one pending background wake per wait' "${HARR_ZCODE_HOME}/AGENTS.md"
+grep -Fq 'never arm bare sleep/wake timers' "${CODEX_HOME}/AGENTS.md"
+grep -Fq 'arm at most one pending background wake per wait' "${CODEX_HOME}/AGENTS.md"
+grep -Fq 'never arm bare sleep/wake timers' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
+grep -Fq 'arm at most one pending background wake per wait' "${XDG_CONFIG_HOME}/opencode/AGENTS.md"
 grep -Fq 'An interpreter with heredoc stdin is blocked permanently' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'save the script to a file and run it by absolute path through' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -Fq 'An interpreter with heredoc stdin is blocked permanently' "${CODEX_HOME}/AGENTS.md"
@@ -491,7 +497,7 @@ grep -Fq 'save the script to a file and run it by absolute path through' "${CODE
 ! grep -q 'Investigation uses MCP; editing uses the native host editor' "${HARR_ZCODE_HOME}/AGENTS.md"
 ! grep -q 'Keep the 4096-token LeanCTX budget' "${HARR_ZCODE_HOME}/AGENTS.md"
 grep -q 'Investigation uses MCP; editing uses the native host editor' "${CODEX_HOME}/AGENTS.md"
-# ZCode bash guard (PreToolUse ^Bash$): allow-list = one plain `harr workspace ...` + run_in_background; fail-open otherwise.
+# ZCode bash guard (PreToolUse ^Bash$): allow-list = one plain `harr workspace ...` + long-job run_in_background (sleep wake timers denied); fail-open otherwise.
 ZGUARD="${HARR_ZCODE_HOME}/harr/bash-guard.py"
 ZGUARD_CFG="${HARR_ZCODE_HOME}/cli/config.json"
 test -f "${ZGUARD}"
@@ -509,11 +515,13 @@ zguard_rc() {  # $1 = tool_input JSON, $2 = hook command override (default: as r
 [ "$(zguard_rc '{"command":"python3 - <<EOF\nprint(1)\nEOF"}')" = 2 ]
 [ "$(zguard_rc '{"command":"git pull -q"}')" = 2 ]
 [ "$(zguard_rc '{"command":"harr workspace show && git pull"}')" = 2 ]
-# allow: plain harr workspace, background job, wake timer
+# allow: plain harr workspace, long background job; deny: bare background sleep/wake timer
 [ "$(zguard_rc '{"command":"harr workspace show"}')" = 0 ]
 [ "$(zguard_rc '{"command":"harr workspace sync /work/tree-a"}')" = 0 ]
 [ "$(zguard_rc '{"command":"make test > /tmp/job.log 2>&1; echo rc=$? >> /tmp/job.log","run_in_background":true}')" = 0 ]
-[ "$(zguard_rc '{"command":"sleep 300; echo done","run_in_background":true}')" = 0 ]
+[ "$(zguard_rc '{"command":"while pgrep -f job >/dev/null; do sleep 30; done","run_in_background":true}')" = 0 ]
+[ "$(zguard_rc '{"command":"sleep 300; echo done","run_in_background":true}')" = 2 ]
+[ "$(zguard_rc '{"command":"sleep 20; grep -n fail /tmp/x.log","run_in_background":true}')" = 2 ]
 # fail-open inside the script: unparsable or empty stdin, foreign tool
 printf '%s' 'not json' | sh -c "${ZGUARD_HOOK}" >/dev/null 2>&1
 printf '' | sh -c "${ZGUARD_HOOK}" >/dev/null 2>&1

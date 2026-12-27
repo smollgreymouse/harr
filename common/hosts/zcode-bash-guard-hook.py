@@ -1,7 +1,7 @@
 """Harr ZCode native-Bash guard: PreToolUse hook, matcher ^Bash$.
 
 Allow-list (mirrors HOST_NATIVE_POLICY):
-  allow  tool_input.run_in_background is truthy   -> long jobs, wake timers
+  allow  tool_input.run_in_background is truthy for ONE real long job (a bare sleep/wake timer is denied)
   allow  ONE plain `harr workspace ...` command
   deny   every other foreground command, reason on stderr
 
@@ -26,12 +26,19 @@ _READ = re.compile(
     r"^\s*(?:\S*/)?(?:sed|grep|egrep|fgrep|rg|ag|ls|ll|la|cat|head|tail|wc|find|fd|tree|stat|file|du|df|nl|jq|yq)\b"
 )
 _SCRIPT = re.compile(r"<<|^\s*(?:\S*/)?(?:python[\d.]*|node|perl|ruby|php|bash|sh|zsh)\b")
+_WAKE_TIMER = re.compile(r"^\s*sleep(?:\s|$)")
 
 _GENERAL = (
-    "harr guard: native Bash is allow-listed to a plain `harr workspace ...` command and to background "
-    "jobs or wake timers started with run_in_background. Run this command through "
-    "mcp__lean-ctx__ctx_shell. If ctx_shell is unavailable, report the blocker to the user; only the "
-    "user lifts this guard."
+    "harr guard: native Bash is allow-listed to a plain `harr workspace ...` command and to ONE "
+    "long-running background job started with run_in_background (never a sleep/wake timer). Run this "
+    "command through mcp__lean-ctx__ctx_shell. If ctx_shell is unavailable, report the blocker to "
+    "the user; only the user lifts this guard."
+)
+_WAKE_MSG = (
+    "harr guard: a background sleep/wake timer is not a long job. Every background completion wakes a "
+    "full-context model turn, so put the whole wait inside ONE long job (a blocking watch, or a "
+    "while-loop that exits only on the final state) that writes a log and an rc marker, and run that "
+    "single job. Do not chain or parallelize wait timers."
 )
 _GIT_MSG = (
     "harr guard: every git command goes through mcp__lean-ctx__ctx_shell, and one that can contact a "
@@ -110,7 +117,7 @@ def decide(tool_name: object, tool_input: object) -> str | None:
         return None
     background = tool_input.get("run_in_background")
     if background is True or (isinstance(background, str) and background.strip().lower() == "true"):
-        return None
+        return _WAKE_MSG if _WAKE_TIMER.match(command) else None
     if not _WORKSPACE.match(command):
         return _reason(command)
     if _control_operator(command):
