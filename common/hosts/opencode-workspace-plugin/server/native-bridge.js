@@ -102,6 +102,33 @@ export function createWorkspaceNativeBridge({
 }) {
   const walPath = path.join(identity.sidecarDir, `${identity.digest}.bridge-wal.json`);
   const debounceMs = Number.isInteger(options.debounceMs) && options.debounceMs >= 0 ? options.debounceMs : 250;
+  const listTimeoutMs = Number.isInteger(options.listTimeoutMs) && options.listTimeoutMs > 0 ? options.listTimeoutMs : 5000;
+
+  // The fork's ctx surfaces must never be able to stall observation (live
+  // 1.4.8: reference.reload hung headless; list surfaces get the same guard).
+  async function raceList(call, code) {
+    let timer = null;
+    let timedOut = false;
+    try {
+      const result = await Promise.race([
+        Promise.resolve().then(call),
+        new Promise((resolve) => {
+          timer = setTimeoutFn(() => {
+            timedOut = true;
+            resolve(undefined);
+          }, listTimeoutMs);
+          if (timer && typeof timer.unref === "function") timer.unref();
+        }),
+      ]);
+      if (timedOut) {
+        diagnostics?.warn?.(`${code}-timeout`, `${code} did not settle within ${listTimeoutMs}ms; skipping this source`);
+        return undefined;
+      }
+      return result;
+    } finally {
+      if (timer) clearTimeoutFn(timer);
+    }
+  }
 
   let closed = false;
   let started = false;
@@ -142,7 +169,8 @@ export function createWorkspaceNativeBridge({
     // References: the merged set across sources (config, user, plugin transforms).
     try {
       if (typeof ctx?.reference?.list === "function") {
-        for (const ref of normalizeMergedList(await ctx.reference.list())) {
+        const listed = await raceList(() => ctx.reference.list(), "bridge.reference-list");
+        for (const ref of normalizeMergedList(listed)) {
           if (ref.path) entries.push({ path: ref.path, origin: "reference" });
         }
       }
@@ -152,9 +180,15 @@ export function createWorkspaceNativeBridge({
 
     // Sessions: the main-root selection (including a selected main worktree)
     // and the project IDs whose worktrees are part of the allowed set.
+    // Sessions of OTHER projects are skipped: ctx.session.list spans every
+    // location, and mirroring foreign paths into this Workspace store would
+    // widen LeanCTX authorization beyond this primary (live 1.4.8 catch).
     try {
       if (typeof ctx?.session?.list === "function") {
-        for (const session of normalizeSessionList(await ctx.session.list())) {
+        const sessions = await raceList(() => ctx.session.list(), "bridge.session-list");
+        for (const session of normalizeSessionList(sessions)) {
+          const projectCanonical = canonicalize(session?.location?.project?.canonical || session?.location?.directory || "");
+          if (!projectCanonical || projectCanonical !== identity.project) continue;
           const directory = session?.location?.directory;
           if (directory) entries.push({ path: directory, origin: "selection" });
           const projectID = session?.projectID || session?.location?.project?.id;
@@ -199,7 +233,8 @@ export function createWorkspaceNativeBridge({
       }
       try {
         if (typeof ctx?.worktree?.list === "function") {
-          for (const directory of normalizeWorktreeList(await ctx.worktree.list({ projectID }))) {
+          const listed = await raceList(() => ctx.worktree.list({ projectID }), "bridge.worktree-list");
+          for (const directory of normalizeWorktreeList(listed)) {
             if (directory) entries.push({ path: directory, origin: "worktree" });
           }
         }
