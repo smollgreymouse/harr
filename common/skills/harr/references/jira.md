@@ -35,7 +35,7 @@ On Linux, Harr builds an on-demand CA bundle from the OS OpenSSL CA bundle and T
 
 ## Authentication modes and preflight
 
-Choose `JIRA_AUTH_MODE=pat` (default) or `JIRA_AUTH_MODE=basic` in `mcp/jira.env`. For Basic, supply the non-secret `JIRA_USER_NAME` and store the password via `harr secret set jira`; Harr translates these into upstream `JIRA_USERNAME` and `JIRA_API_TOKEN` in process memory. For PAT use `harr secret set jira-pat`. Harr checks `/rest/api/2/myself` with verified TLS before launching Jira MCP and fails closed on a non-200 response.
+Choose `JIRA_AUTH_MODE=pat` (default) or `JIRA_AUTH_MODE=basic` in `mcp/jira.env`. For Basic, supply the non-secret `JIRA_USER_NAME` and store the password via `harr secret set jira`; Harr translates these into upstream `JIRA_USERNAME` and `JIRA_API_TOKEN` in process memory. For PAT use `harr secret set jira-pat`. Harr checks `/rest/api/2/myself` with verified TLS before launching Jira MCP and fails closed on a non-200 response. A successful preflight is cached for 15 minutes under `~/.cache/harr/jira-preflight.json`, keyed by a digest of the Jira URL, auth mode, credentials and trust/certificate inputs (no secret is stored), so repeated MCP spawns do not repeat the network probe; any change or expiry re-probes.
 
 `JIRA_HOST` is accepted only if it equals the URL hostname. Upstream `mcp-atlassian` does not support a separate Host header; other values fail closed rather than silently ignoring an authentication-critical proxy setting. A dedicated transport adapter would be required for a distinct HTTP Host.
 

@@ -99,6 +99,37 @@ with patch("urllib.request.urlopen", side_effect=HTTPError(
     assert manager.jira_preflight(pat) == 401
 print("Jira preflight: PASS")
 
+# A successful preflight is cached per configuration/credential fingerprint, so
+# repeated MCP spawns do not pay another network probe for the same inputs.
+with tempfile.TemporaryDirectory() as temp:
+    with patch.dict(manager.os.environ, {"XDG_CACHE_HOME": temp}), \
+         patch.object(manager, "jira_preflight", return_value=200) as probe:
+        assert manager.cached_jira_preflight(dict(basic)) == 200
+        assert manager.cached_jira_preflight(dict(basic)) == 200
+        assert probe.call_count == 1
+        changed = {**basic, "JIRA_API_TOKEN": "rotated-password"}
+        assert manager.cached_jira_preflight(changed) == 200
+        assert probe.call_count == 2
+    cache_path = Path(temp) / "harr" / "jira-preflight.json"
+    assert cache_path.is_file()
+    assert (cache_path.stat().st_mode & 0o777) == 0o600
+    cached_text = cache_path.read_text()
+    assert "test-password" not in cached_text and "rotated-password" not in cached_text
+    payload = json.loads(cached_text)
+    payload["checked_at"] -= manager.JIRA_PREFLIGHT_CACHE_TTL_SECONDS + 1
+    cache_path.write_text(json.dumps(payload))
+    with patch.dict(manager.os.environ, {"XDG_CACHE_HOME": temp}), \
+         patch.object(manager, "jira_preflight", return_value=200) as probe:
+        assert manager.cached_jira_preflight(changed) == 200
+        assert probe.call_count == 1
+    with patch.dict(manager.os.environ, {"XDG_CACHE_HOME": temp}), \
+         patch.object(manager, "jira_preflight", return_value=401) as probe:
+        denied = {**basic, "JIRA_URL": "https://other.example.test"}
+        assert manager.cached_jira_preflight(denied) == 401
+        assert manager.cached_jira_preflight(denied) == 401
+        assert probe.call_count == 2
+print("Jira preflight cache: PASS")
+
 # NSS client identity is materialized only into a private runtime directory.
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)

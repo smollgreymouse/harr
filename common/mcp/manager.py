@@ -13,6 +13,7 @@ import stat
 import subprocess
 import tempfile
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1253,6 +1254,112 @@ def jira_preflight(env: dict[str, str]) -> int:
         return error.code
 
 
+JIRA_PREFLIGHT_CACHE_VERSION = 1
+JIRA_PREFLIGHT_CACHE_TTL_SECONDS = 15 * 60
+
+
+def jira_preflight_cache_path() -> Path:
+    cache_home = os.environ.get("XDG_CACHE_HOME")
+    base = Path(cache_home) if cache_home else Path.home() / ".cache"
+    return base / "harr" / "jira-preflight.json"
+
+
+def _file_digest(path: str) -> str:
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return "missing"
+
+
+def jira_preflight_fingerprint(env: dict[str, str]) -> str:
+    """Hash the preflight-relevant inputs; only the digest is ever written to disk."""
+    material = hashlib.sha256()
+    for name in (
+        "JIRA_URL",
+        "JIRA_HOST",
+        "JIRA_AUTH_MODE",
+        "JIRA_USERNAME",
+        "JIRA_API_TOKEN",
+        "JIRA_PERSONAL_TOKEN",
+        "JIRA_CLIENT_CERT_NSS",
+        "JIRA_CLIENT_CERT_NSS_DB",
+        "JIRA_CLIENT_CERT",
+        "JIRA_CLIENT_KEY",
+        "JIRA_CLIENT_KEY_PASSWORD",
+    ):
+        value = env.get(name, "")
+        material.update(name.encode("utf-8") + b"\0" + str(value).encode("utf-8") + b"\0")
+    for name in ("SSL_CERT_FILE", "JIRA_CLIENT_CERT", "JIRA_CLIENT_KEY"):
+        value = env.get(name, "")
+        if value:
+            material.update(
+                name.encode("utf-8") + b"\0file\0" + _file_digest(value).encode("ascii") + b"\0"
+            )
+    return material.hexdigest()
+
+
+def _read_jira_preflight_cache(path: Path) -> dict | None:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _write_jira_preflight_cache(path: Path, payload: dict) -> None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, temporary = tempfile.mkstemp(prefix=".jira-preflight-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(payload, handle, sort_keys=True)
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+    except OSError:
+        # The cache is a latency optimization only; a read-only cache dir must
+        # never prevent the Jira MCP from starting.
+        pass
+
+
+def cached_jira_preflight(env: dict[str, str], fingerprint: str | None = None) -> int:
+    """Run the Jira credential probe, reusing a recent successful result.
+
+    The probe runs before every Jira MCP spawn; a gateway catalog refresh or a
+    new host session would otherwise pay another network round trip (up to the
+    12s timeout) just to relaunch the same server with the same inputs.
+    """
+    key = fingerprint or jira_preflight_fingerprint(env)
+    cache_path = jira_preflight_cache_path()
+    cached = _read_jira_preflight_cache(cache_path)
+    if cached is not None:
+        checked_at = cached.get("checked_at")
+        if (
+            cached.get("version") == JIRA_PREFLIGHT_CACHE_VERSION
+            and cached.get("fingerprint") == key
+            and cached.get("status") == 200
+            and isinstance(checked_at, (int, float))
+            and not isinstance(checked_at, bool)
+            and 0 <= time.time() - checked_at < JIRA_PREFLIGHT_CACHE_TTL_SECONDS
+        ):
+            return 200
+    status = jira_preflight(env)
+    if status == 200:
+        _write_jira_preflight_cache(
+            cache_path,
+            {
+                "version": JIRA_PREFLIGHT_CACHE_VERSION,
+                "fingerprint": key,
+                "status": status,
+                "checked_at": time.time(),
+            },
+        )
+    return status
+
+
 def run_server(args: argparse.Namespace, data: dict) -> None:
     server = server_by_name(data, args.name)
     if server.get("transport") == "http":
@@ -1291,9 +1398,12 @@ def run_server(args: argparse.Namespace, data: dict) -> None:
     jira_runtime_dir: Path | None = None
     if server["name"] == "jira":
         env = prepare_jira_env(env)
+        # Fingerprint the durable configuration before materializing the
+        # per-spawn temporary client-certificate paths.
+        preflight_fingerprint = jira_preflight_fingerprint(env)
         env, jira_runtime_dir = materialize_jira_nss_client_cert(env)
         try:
-            status = jira_preflight(env)
+            status = cached_jira_preflight(env, preflight_fingerprint)
             if status != 200:
                 raise SystemExit(f"Jira credential preflight failed (HTTP {status}); MCP was not started")
         except BaseException:
