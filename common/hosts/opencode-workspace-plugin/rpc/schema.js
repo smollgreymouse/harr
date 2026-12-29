@@ -111,7 +111,7 @@ export const workspaceRefreshResultSchema = {
   type: "object",
   properties: {
     ok: { type: "boolean" },
-    mode: { enum: ["observe", "disabled"] },
+    mode: { enum: ["observe", "write", "disabled"] },
     status: { enum: ["active", "unavailable", "closed", "unsupported"] },
     reason: { type: "string" },
     changed: { type: "boolean" },

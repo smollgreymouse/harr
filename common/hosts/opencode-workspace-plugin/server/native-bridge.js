@@ -1,8 +1,9 @@
 import fsDefault from "node:fs";
 import pathDefault from "node:path";
+import { spawn } from "node:child_process";
 import { readWorkspaceStore } from "../core/store-reader.js";
 import { canonicalPath } from "../core/identity.js";
-import { readBridgeWal, writeBridgeWal, mergeNativeDirs, diffAgainstStore } from "../core/native.js";
+import { readBridgeWal, writeBridgeWal, mergeNativeDirs, diffAgainstStore, BRIDGE_WAL_MAX_APPLIED } from "../core/native.js";
 
 const BRIDGE_EVENT_TYPES = Object.freeze([
   "session.root_selection.updated",
@@ -78,13 +79,16 @@ function raceWithTimeout(call, ms, setTimeoutFn, clearTimeoutFn) {
 }
 
 /**
- * Observe-only native-side bridge.
+ * Native-side bridge: observe and (in write mode) mirror.
  *
  * Mirrors the fork's native multi-root state (session main selection,
  * references, worktrees of the involved projects) into a canonical directory
- * set and records — never applies — the diff against the Harr Workspace store
- * into a WAL sidecar. Store writes stay with `harr workspace sync`; a later
- * bridge mode flushes this WAL through that CLI path.
+ * set and records the diff against the Harr Workspace store into a WAL
+ * sidecar. In `observe` mode the WAL is only recorded; in `write` mode the
+ * bridge flushes pending paths through the standard `harr workspace sync`
+ * CLI (never a direct store write), verifies by re-reading the store and
+ * keeps an applied history for deterministic recovery. Failures stay pending
+ * and are retried on the next trigger.
  */
 export function createWorkspaceNativeBridge({
   ctx,
@@ -99,10 +103,14 @@ export function createWorkspaceNativeBridge({
   setTimeoutFn = setTimeout,
   clearTimeoutFn = clearTimeout,
   now = () => new Date(),
+  spawnFn = spawn,
 }) {
   const walPath = path.join(identity.sidecarDir, `${identity.digest}.bridge-wal.json`);
   const debounceMs = Number.isInteger(options.debounceMs) && options.debounceMs >= 0 ? options.debounceMs : 250;
   const listTimeoutMs = Number.isInteger(options.listTimeoutMs) && options.listTimeoutMs > 0 ? options.listTimeoutMs : 5000;
+  const flushTimeoutMs = Number.isInteger(options.flushTimeoutMs) && options.flushTimeoutMs > 0 ? options.flushTimeoutMs : 30000;
+  const writeMode = options.nativeBridge === "write";
+  const harrBin = typeof options.harrBin === "string" && options.harrBin.trim() ? options.harrBin.trim() : "harr";
 
   // The fork's ctx surfaces must never be able to stall observation (live
   // 1.4.8: reference.reload hung headless; list surfaces get the same guard).
@@ -142,6 +150,7 @@ export function createWorkspaceNativeBridge({
   let lastStoreKey = null;
   let lastPendingKey = null;
   let scanInFlight = null;
+  let flushInFlight = null;
   let snapshot = {
     status: "unavailable",
     error: "not-started",
@@ -154,9 +163,9 @@ export function createWorkspaceNativeBridge({
   let wal = readBridgeWal(walPath, identity.digest, { fs });
   if (!wal.ok) {
     diagnostics?.warn?.(wal.error.code, wal.error.message);
-    wal = { ok: true, wal: { schemaVersion: 1, digest: identity.digest, pending: [], updatedAt: null } };
+    wal = { ok: true, wal: { schemaVersion: 1, digest: identity.digest, pending: [], applied: [], updatedAt: null } };
   }
-  let stats = { collects: 0, changes: 0, events: 0, polls: 0, walWrites: 0, lastReason: null };
+  let stats = { collects: 0, changes: 0, events: 0, polls: 0, walWrites: 0, flushes: 0, flushedPaths: 0, flushFailures: 0, lastReason: null };
 
   function storeKeyOf(store) {
     return store ? JSON.stringify({ id: store.id, revision: store.revision }) : null;
@@ -246,6 +255,133 @@ export function createWorkspaceNativeBridge({
     return { entries, projectIDs: Array.from(projectIDs).sort() };
   }
 
+  function walPendingChanged(pending, reason) {
+    const pendingKey = JSON.stringify(pending.map((dir) => [dir.canonical, dir.origin]));
+    if (pendingKey === lastPendingKey) return false;
+    wal.wal = {
+      schemaVersion: 1,
+      digest: identity.digest,
+      pending: pending.map((dir) => {
+        const prior = (wal.wal?.pending || []).find((entry) => entry.canonical === dir.canonical);
+        return {
+          canonical: dir.canonical,
+          origin: dir.origin,
+          reason: prior?.reason || reason,
+          ts: prior?.ts || now().toISOString(),
+        };
+      }),
+      applied: wal.wal?.applied || [],
+      updatedAt: now().toISOString(),
+    };
+    const write = writeBridgeWal(walPath, wal.wal, { fs, path });
+    if (write.ok) stats.walWrites += 1;
+    else diagnostics?.warn?.(write.error.code, write.error.message);
+    lastPendingKey = pendingKey;
+    return true;
+  }
+
+  function spawnCapture(command, args, cwd, ms) {
+    return new Promise((resolve) => {
+      let child;
+      try {
+        child = spawnFn(command, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+      } catch (error) {
+        resolve({ ok: false, error: String(error?.message || error) });
+        return;
+      }
+      let stderr = "";
+      let settled = false;
+      let timer = null;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeoutFn(timer);
+        resolve(result);
+      };
+      if (child?.stderr && typeof child.stderr.on === "function") {
+        child.stderr.on("data", (chunk) => {
+          if (stderr.length < 2048) stderr += String(chunk);
+        });
+      }
+      if (typeof child?.on === "function") {
+        child.on("error", (error) => finish({ ok: false, error: String(error?.message || error) }));
+        child.on("exit", (code, signal) => finish({ ok: code === 0, code, signal, stderr: stderr.trim().slice(0, 300) }));
+      } else {
+        finish({ ok: false, error: "spawn returned no process" });
+        return;
+      }
+      timer = setTimeoutFn(() => {
+        try {
+          child.kill?.("SIGTERM");
+        } catch {
+          // Best-effort kill.
+        }
+        finish({ ok: false, error: `timeout after ${ms}ms` });
+      }, ms);
+      if (timer && typeof timer.unref === "function") timer.unref();
+    });
+  }
+
+  // Write mode: pending native paths go into the Workspace store ONLY through
+  // the standard `harr workspace sync` CLI (never a direct store write), then
+  // the store is re-read to verify; failures stay pending for the next trigger.
+  async function flushPending(pending, reason) {
+    if (flushInFlight) return flushInFlight;
+    const promise = (async () => {
+      const paths = pending.map((dir) => dir.canonical);
+      const result = await spawnCapture(harrBin, ["workspace", "sync", identity.project, ...paths], identity.project, flushTimeoutMs);
+      if (!result.ok) {
+        stats.flushFailures += 1;
+        const detail = result.code !== undefined ? `exit ${result.code}` : result.error || "error";
+        diagnostics?.warn?.(
+          "bridge.flush-error",
+          `harr workspace sync failed (${detail}${result.stderr ? `: ${result.stderr}` : ""}); keeping ${paths.length} path(s) pending for retry`,
+        );
+        return { ok: false };
+      }
+      const storeAfter = readWorkspaceStore(identity.storePath, identity.project, { fs, path });
+      const known = storeAfter.ok ? new Set([storeAfter.store.primary, ...storeAfter.store.additional]) : new Set();
+      const missing = pending.filter((dir) => !known.has(dir.canonical));
+      if (!storeAfter.ok || missing.length > 0) {
+        stats.flushFailures += 1;
+        diagnostics?.warn?.(
+          "bridge.flush-verify-failed",
+          `Store verification after sync failed (${storeAfter.ok ? `${missing.length} path(s) missing` : storeAfter.error?.code || "store unreadable"}); keeping ${paths.length} path(s) pending for retry`,
+        );
+        return { ok: false };
+      }
+      stats.flushes += 1;
+      stats.flushedPaths += paths.length;
+      wal.wal = {
+        schemaVersion: 1,
+        digest: identity.digest,
+        pending: wal.wal?.pending || [],
+        applied: [
+          ...(wal.wal?.applied || []),
+          ...pending.map((dir) => ({ canonical: dir.canonical, origin: dir.origin, appliedAt: now().toISOString() })),
+        ].slice(-BRIDGE_WAL_MAX_APPLIED),
+        updatedAt: now().toISOString(),
+      };
+      diagnostics?.info?.("bridge.flushed", `Synced ${paths.length} native path(s) into the Workspace store (${reason}, rev ${storeAfter.store.revision})`);
+      try {
+        options.onFlushed?.();
+      } catch (error) {
+        diagnostics?.warn?.("bridge.on-flushed-error", `onFlushed hook failed: ${error?.message || error}`);
+      }
+      return { ok: true, store: storeAfter };
+    })();
+    flushInFlight = promise;
+    promise.then(
+      () => {
+        if (flushInFlight === promise) flushInFlight = null;
+      },
+      () => {
+        if (flushInFlight === promise) flushInFlight = null;
+      },
+    );
+    return promise;
+  }
+
   async function applyState(reason) {
     if (closed) return { ok: false, status: "closed" };
     let collected;
@@ -291,31 +427,22 @@ export function createWorkspaceNativeBridge({
     stats.lastReason = reason;
 
     const diff = diffAgainstStore(merged.dirs, store);
-    const pendingKey = JSON.stringify(diff.pending.map((dir) => [dir.canonical, dir.origin]));
-    if (pendingKey !== lastPendingKey) {
-      wal.wal = {
-        schemaVersion: 1,
-        digest: identity.digest,
-        pending: diff.pending.map((dir) => {
-          const prior = (wal.wal?.pending || []).find((entry) => entry.canonical === dir.canonical);
-          return {
-            canonical: dir.canonical,
-            origin: dir.origin,
-            reason: prior?.reason || reason,
-            ts: prior?.ts || now().toISOString(),
-          };
-        }),
-        updatedAt: now().toISOString(),
-      };
-      const write = writeBridgeWal(walPath, wal.wal, { fs, path });
-      if (write.ok) stats.walWrites += 1;
-      else diagnostics?.warn?.(write.error.code, write.error.message);
-      lastPendingKey = pendingKey;
+    walPendingChanged(diff.pending, reason);
+
+    let pending = diff.pending;
+    let storeRevision = store.store.revision;
+    if (writeMode && pending.length > 0) {
+      const outcome = await flushPending(pending, reason);
+      if (outcome.ok && outcome.store) {
+        pending = diffAgainstStore(merged.dirs, outcome.store).pending;
+        storeRevision = outcome.store.store.revision;
+        walPendingChanged(pending, reason);
+      }
     }
 
     diagnostics?.debug?.(
       "bridge.observed",
-      `Native state (${reason}): ${merged.dirs.length} canonical dir(s), ${diff.pending.length} pending, hash ${merged.hash}`,
+      `Native state (${reason}): ${merged.dirs.length} canonical dir(s), ${pending.length} pending, hash ${merged.hash}`,
     );
     return {
       ok: true,
@@ -323,8 +450,8 @@ export function createWorkspaceNativeBridge({
       changed,
       reason,
       dirs: merged.dirs,
-      pending: diff.pending,
-      storeRevision: store.store.revision,
+      pending,
+      storeRevision,
     };
   }
 

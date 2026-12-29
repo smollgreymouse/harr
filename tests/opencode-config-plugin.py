@@ -94,7 +94,13 @@ with tempfile.TemporaryDirectory(prefix="harr-opencode-config-plugin-") as td:
     managed = managed_entries(cfg)
     assert len(managed) == 1, managed
     assert managed[0]["package"] == str(PLUGIN_DIR)
-    assert managed[0]["options"] == {"strictWorkspaceAccess": False, "pollIntervalMs": 30000, "nativeBridge": "observe"}
+    expected_harr_bin = shutil.which("harr") or ("harr" if os.name == "nt" else "/usr/bin/harr")
+    assert managed[0]["options"] == {
+        "strictWorkspaceAccess": False,
+        "pollIntervalMs": 30000,
+        "nativeBridge": "write",
+        "harrBin": expected_harr_bin,
+    }, managed[0]["options"]
     assert cfg["tools"] == {"external_tool": True}
     assert cfg["permission"] == {"external_perm": "allow"}
     assert cfg["mcp"]["external-mcp"] == {"url": "https://example.invalid/mcp"}
@@ -122,7 +128,12 @@ with tempfile.TemporaryDirectory(prefix="harr-opencode-config-plugin-") as td:
     config_path.write_text(json.dumps(edited, indent=2) + "\n")
     assert run_helper(env, "apply").returncode == 0
     preserved = managed_entries(read_config(config_path))[0]
-    assert preserved["options"] == {"strictWorkspaceAccess": True, "pollIntervalMs": 5000, "nativeBridge": "observe"}
+    assert preserved["options"] == {
+        "strictWorkspaceAccess": True,
+        "pollIntervalMs": 5000,
+        "nativeBridge": "write",
+        "harrBin": expected_harr_bin,
+    }
 
     # Uninstall removes only the managed plugin entry.
     uninstalled = run_helper(env, "uninstall")

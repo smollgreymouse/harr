@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EventEmitter } from "node:events";
 
 import { createWorkspaceNativeBridge } from "../../common/hosts/opencode-workspace-plugin/server/native-bridge.js";
 import { registerWorkspaceRpc } from "../../common/hosts/opencode-workspace-plugin/server/rpc.js";
@@ -644,6 +645,169 @@ test("native bridge: hanging ctx list surfaces are raced, observation completes"
     assert.ok(diagnostics.all().some((event) => event.code === "bridge.reference-list-timeout"));
     bridge.cleanup();
     clearInterval(keepalive);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge write mode: pending flushes through harr workspace sync, verifies, records applied", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [f.extra1] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const mockCtx = makeNativeContext(f, stream);
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const calls = [];
+    let onFlushed = 0;
+    const spawnFn = (command, args, opts) => {
+      const child = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => {};
+      calls.push({ command, args, opts });
+      queueMicrotask(() => {
+        // Simulate `harr workspace sync <primary> <paths...>`: fold paths into the store.
+        const newPaths = args.slice(3);
+        const store = JSON.parse(fs.readFileSync(f.identity.storePath, "utf8"));
+        store.additional = [...new Set([...store.additional, ...newPaths])];
+        store.revision += 1;
+        fs.writeFileSync(f.identity.storePath, JSON.stringify(store));
+        child.emit("exit", 0, null);
+      });
+      return child;
+    };
+    const bridge = createWorkspaceNativeBridge({
+      ctx: mockCtx,
+      identity: f.identity,
+      options: { nativeBridge: "write", harrBin: "/fake/harr", pollIntervalMs: 3600000, debounceMs: 5, onFlushed: () => (onFlushed += 1) },
+      diagnostics,
+      canonicalize,
+      spawnFn,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {
+        timers.intervalCleared = true;
+      },
+      setTimeoutFn: (fn) => {
+        timers.flush = fn;
+        return timers.timer;
+      },
+      clearTimeoutFn: () => {
+        timers.flush = null;
+      },
+    });
+
+    assert.equal(await bridge.start(), true);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].command, "/fake/harr");
+    assert.deepEqual(calls[0].args.slice(0, 3), ["workspace", "sync", f.project]);
+    assert.equal(calls[0].opts.cwd, f.project);
+    const synced = calls[0].args.slice(3);
+    assert.ok(synced.includes(f.userRef));
+    assert.ok(synced.includes(f.mainWt));
+    assert.ok(synced.includes(f.featureWt));
+    assert.ok(!synced.includes(f.extra1));
+
+    // Flush verified: store grew, pending drained, applied recorded, hook fired.
+    assert.equal(bridge.getPending().length, 0);
+    const storeAfter = JSON.parse(fs.readFileSync(f.identity.storePath, "utf8"));
+    assert.equal(storeAfter.revision, 2);
+    assert.ok(storeAfter.additional.includes(f.featureWt));
+    const wal = JSON.parse(fs.readFileSync(bridgeWalPath(f.identity), "utf8"));
+    assert.equal(wal.pending.length, 0);
+    assert.ok(wal.applied.some((entry) => entry.canonical === f.featureWt));
+    assert.equal(onFlushed, 1);
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.flushed"));
+    assert.equal(bridge.getStats().flushes, 1);
+    bridge.cleanup();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("native bridge write mode: failed flush stays pending and retries on the next trigger", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [f.extra1] });
+    const stream = makeEventStream();
+    const timers = { flush: null, timer: 1, intervalCleared: false };
+    const mockCtx = makeNativeContext(f, stream);
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const calls = [];
+    let mode = "fail";
+    const spawnFn = (command, args, opts) => {
+      const child = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = () => {};
+      calls.push({ command, args, opts });
+      queueMicrotask(() => {
+        if (mode === "fail") {
+          child.stderr.emit("data", "store locked");
+          child.emit("exit", 1, null);
+        } else if (mode === "verify-fail") {
+          child.emit("exit", 0, null); // exit 0 but store untouched
+        } else if (mode === "spawn-error") {
+          child.emit("error", new Error("ENOENT"));
+        } else {
+          const newPaths = args.slice(3);
+          const store = JSON.parse(fs.readFileSync(f.identity.storePath, "utf8"));
+          store.additional = [...new Set([...store.additional, ...newPaths])];
+          store.revision += 1;
+          fs.writeFileSync(f.identity.storePath, JSON.stringify(store));
+          child.emit("exit", 0, null);
+        }
+      });
+      return child;
+    };
+    const bridge = createWorkspaceNativeBridge({
+      ctx: mockCtx,
+      identity: f.identity,
+      options: { nativeBridge: "write", harrBin: "/fake/harr", pollIntervalMs: 3600000, debounceMs: 5 },
+      diagnostics,
+      canonicalize,
+      spawnFn,
+      setIntervalFn: () => ({ unref() {} }),
+      clearIntervalFn: () => {},
+      setTimeoutFn: (fn) => {
+        timers.flush = fn;
+        return timers.timer;
+      },
+      clearTimeoutFn: () => {
+        timers.flush = null;
+      },
+    });
+
+    // CLI failure: pending retained, store untouched, warn logged.
+    assert.equal(await bridge.start(), true);
+    assert.equal(calls.length, 1);
+    assert.ok(bridge.getPending().length > 0);
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.flush-error"));
+    assert.equal(JSON.parse(fs.readFileSync(f.identity.storePath, "utf8")).revision, 1);
+
+    // Next trigger retries; exit 0 without store change fails verification.
+    mode = "verify-fail";
+    const verifyFail = await bridge.refresh("poll");
+    assert.equal(calls.length, 2);
+    assert.equal(verifyFail.ok, true);
+    assert.ok(bridge.getPending().length > 0);
+    assert.ok(diagnostics.all().some((event) => event.code === "bridge.flush-verify-failed"));
+
+    // Spawn error degrades to flush-error.
+    mode = "spawn-error";
+    await bridge.refresh("poll");
+    assert.equal(calls.length, 3);
+    assert.ok(bridge.getPending().length > 0);
+
+    // Success on the next retry.
+    mode = "ok";
+    const okResult = await bridge.refresh("poll");
+    assert.equal(calls.length, 4);
+    assert.equal(okResult.pending.length, 0);
+    assert.equal(bridge.getPending().length, 0);
+    assert.equal(bridge.getStats().flushes, 1);
+    assert.ok(JSON.parse(fs.readFileSync(f.identity.storePath, "utf8")).additional.includes(f.featureWt));
+    bridge.cleanup();
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

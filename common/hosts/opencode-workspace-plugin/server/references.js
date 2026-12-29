@@ -39,6 +39,7 @@ export function createWorkspaceReferenceSync({
   watch = fs.watch,
   setIntervalFn = setInterval,
   clearIntervalFn = clearInterval,
+  inject = true,
 }) {
   const location = identity.project;
   const listeners = [];
@@ -164,6 +165,49 @@ export function createWorkspaceReferenceSync({
       return true;
     }
 
+    if (!inject) {
+      // Write mode: the bridge mirrors the host's native roots into the store,
+      // so harr must NOT push References into the host. Withdraw any
+      // harr-owned journal state once and keep snapshot/allowlist driven by
+      // the store plus the host's own (non-injected) references.
+      const previouslyManaged = journalRead.journal.managed.filter((entry) => entry.state === "managed").length;
+      currentJournal = {
+        schemaVersion: currentJournal.schemaVersion,
+        digest: identity.digest,
+        workspaceId: read.store.id,
+        revision: read.store.revision,
+        managed: [],
+        appliedAt: now().toISOString(),
+      };
+      currentSnapshot = buildWorkspaceSnapshot({
+        location,
+        identity,
+        storeResult: read,
+        journal: currentJournal,
+        fs,
+      });
+      setAllowlistFromMerged([
+        ...mergedBefore,
+        ...read.store.additional.map((additionalPath) => ({ path: additionalPath })),
+      ]);
+      const write = writeJournal(identity.sidecarPath, currentJournal, deps);
+      if (!write.ok) diagnostics?.error?.(write.error.code, write.error.message);
+      if (initial && previouslyManaged > 0) {
+        diagnostics?.info?.(
+          "references.withdrawn",
+          `Injection disabled (write mode): withdrew ${previouslyManaged} harr-owned Reference(s) for ${location}`,
+        );
+      }
+      for (const warning of reconciled.actions.warnings) {
+        diagnostics?.warn?.(warning.code, `${warning.message}${warning.path ? ` (${warning.path})` : ""}`);
+      }
+      diagnostics?.info?.(
+        "references.applied",
+        `Workspace revision ${read.store.revision}: injection off (write mode), ${read.store.additional.length + 1} store root(s) observed (${reason})`,
+      );
+      return true;
+    }
+
     if (!ctx?.reference || typeof ctx.reference.transform !== "function") {
       diagnostics?.error?.("references-api-missing", "OpenCode ctx.reference.transform is unavailable");
       return false;
@@ -266,7 +310,9 @@ export function createWorkspaceReferenceSync({
   async function start() {
     const ok = await applyState("initial", { initial: true });
     if (!ok) return false;
-    startWatcher();
+    // Injection watches the store to re-push References; in write mode the
+    // bridge owns the store direction, so the watcher/poll are not installed.
+    if (inject) startWatcher();
     return true;
   }
 
