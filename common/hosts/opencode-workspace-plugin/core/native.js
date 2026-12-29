@@ -14,6 +14,7 @@ import pathDefault from "node:path";
 
 export const BRIDGE_WAL_SCHEMA_VERSION = 1;
 export const BRIDGE_WAL_MAX_PENDING = 500;
+export const BRIDGE_WAL_MAX_APPLIED = 200;
 
 // Origin priority when the same canonical path is seen from several sources:
 // an explicit session selection is the strongest signal, the store primary the
@@ -30,6 +31,7 @@ export function emptyBridgeWal(digest = "") {
     schemaVersion: BRIDGE_WAL_SCHEMA_VERSION,
     digest,
     pending: [],
+    applied: [],
     updatedAt: null,
   };
 }
@@ -90,6 +92,16 @@ export function readBridgeWal(walPath, digest, deps = {}) {
         reason: typeof entry.reason === "string" ? entry.reason : "",
         ts: typeof entry.ts === "string" ? entry.ts : null,
       })),
+      applied: Array.isArray(parsed.applied)
+        ? parsed.applied
+            .filter((entry) => entry && typeof entry === "object" && typeof entry.canonical === "string" && entry.canonical.trim())
+            .map((entry) => ({
+              canonical: entry.canonical,
+              origin: entry.origin in ORIGIN_PRIORITY ? entry.origin : "reference",
+              appliedAt: typeof entry.appliedAt === "string" ? entry.appliedAt : null,
+            }))
+            .slice(-BRIDGE_WAL_MAX_APPLIED)
+        : [],
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : null,
     },
   };
@@ -103,6 +115,7 @@ export function writeBridgeWal(walPath, wal, deps = {}) {
     ...wal,
     schemaVersion: BRIDGE_WAL_SCHEMA_VERSION,
     pending: (wal.pending || []).slice(0, BRIDGE_WAL_MAX_PENDING),
+    applied: (wal.applied || []).slice(-BRIDGE_WAL_MAX_APPLIED),
   };
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const tmp = `${walPath}.${process.pid}.${Date.now()}.tmp`;

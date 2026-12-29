@@ -17,7 +17,18 @@ from common.agents.harness_config import is_enabled as agent_harness_enabled
 MCP_TOOL_TIMEOUT_MS = 1900000
 MIN_OPENCODE_VERSION = (2, 2, 0)
 OPENCODE_PLUGIN_DIRNAME = "opencode-workspace-plugin"
-DEFAULT_PLUGIN_OPTIONS = {"strictWorkspaceAccess": False, "pollIntervalMs": 30000, "nativeBridge": "observe"}
+DEFAULT_PLUGIN_OPTIONS = {"strictWorkspaceAccess": False, "pollIntervalMs": 30000, "nativeBridge": "write"}
+
+
+def default_harr_bin() -> str:
+    """Path to the harr CLI the OpenCode bridge invokes for `harr workspace sync`."""
+    explicit = os.environ.get("HARR_CLI_COMMAND")
+    if explicit:
+        return explicit
+    found = shutil.which("harr")
+    if found:
+        return found
+    return "harr" if os.name == "nt" else "/usr/bin/harr"
 
 
 def default_leanctx_command() -> Path:
@@ -244,6 +255,9 @@ def managed_plugin_entry(existing: Any = None) -> dict[str, Any]:
     options = dict(DEFAULT_PLUGIN_OPTIONS)
     if isinstance(existing, dict) and isinstance(existing.get("options"), dict):
         options.update(existing["options"])
+    # The bridge spawns the harr CLI for write-mode syncs; keep the binary
+    # path current on every apply while honoring an explicit env override.
+    options["harrBin"] = default_harr_bin()
     return {"package": str(plugin_dir()), "options": options}
 
 
@@ -276,7 +290,9 @@ def managed_plugin_options_valid(entry: Any) -> bool:
         not isinstance(options["pollIntervalMs"], int) or isinstance(options["pollIntervalMs"], bool) or options["pollIntervalMs"] <= 0
     ):
         return False
-    if "nativeBridge" in options and options["nativeBridge"] not in ("observe", "disabled"):
+    if "nativeBridge" in options and options["nativeBridge"] not in ("observe", "write", "disabled"):
+        return False
+    if "harrBin" in options and (not isinstance(options["harrBin"], str) or not options["harrBin"].strip()):
         return False
     return True
 

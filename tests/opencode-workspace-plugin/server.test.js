@@ -199,6 +199,80 @@ test("reference sync: covered-by-user does not duplicate references", async () =
   }
 });
 
+test("reference sync: inject=false disables transform/reload/watch and withdraws the journal", async () => {
+  const root = tempRoot();
+  try {
+    const f = makeFixture(root);
+    writeStore(f.identity, { revision: 1, primary: f.project, additional: [f.extra1] });
+    const userRefDir = path.join(root, "user-ref");
+    fs.mkdirSync(userRefDir, { recursive: true });
+    fs.mkdirSync(f.identity.sidecarDir, { recursive: true });
+    fs.writeFileSync(
+      f.identity.sidecarPath,
+      JSON.stringify({
+        schemaVersion: 1,
+        digest: f.identity.digest,
+        workspaceId: "workspace-uuid",
+        revision: 1,
+        managed: [{ alias: "harr-ws:extra1", canonicalPath: f.extra1, state: "managed" }],
+        appliedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+    let transformCalls = 0;
+    let reloadCalls = 0;
+    let watchCalls = 0;
+    let intervalCalls = 0;
+    const mock = makeMockContext(f.project, [{ name: "user-static", path: userRefDir }]);
+    const ctx = {
+      ...mock.ctx,
+      reference: {
+        ...mock.ctx.reference,
+        async transform() {
+          transformCalls += 1;
+          throw new Error("transform must not be called with inject=false");
+        },
+        async reload() {
+          reloadCalls += 1;
+          throw new Error("reload must not be called with inject=false");
+        },
+      },
+    };
+    const diagnostics = createDiagnostics({ location: f.project, writeFile: false });
+    const sync = createWorkspaceReferenceSync({
+      ctx,
+      identity: f.identity,
+      diagnostics,
+      inject: false,
+      watch: () => {
+        watchCalls += 1;
+        return { close() {} };
+      },
+      setIntervalFn: () => {
+        intervalCalls += 1;
+        return { unref() {} };
+      },
+      clearIntervalFn: () => {},
+    });
+    assert.equal(await sync.start(), true);
+    assert.equal(transformCalls, 0);
+    assert.equal(reloadCalls, 0);
+    assert.equal(watchCalls, 0);
+    assert.equal(intervalCalls, 0);
+    const journal = JSON.parse(fs.readFileSync(f.identity.sidecarPath, "utf8"));
+    assert.deepEqual(journal.managed, []);
+    assert.ok(diagnostics.all().some((event) => event.code === "references.withdrawn" && /withdrew 1/.test(event.message)));
+    assert.ok(diagnostics.all().some((event) => event.code === "references.applied" && /write mode/.test(event.message)));
+    const allow = sync.getAllowlist();
+    assert.ok(allow.includes(f.project));
+    assert.ok(allow.includes(f.extra1));
+    assert.ok(allow.includes(fs.realpathSync(userRefDir)));
+    assert.equal(sync.getSnapshot().status, "active");
+    sync.cleanup();
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("strict permission hook calls pure decision and only tightens allow", async () => {
   const root = tempRoot();
   try {

@@ -70,7 +70,7 @@ Output: `WorkspaceRefreshResult`
 ```text
 WorkspaceRefreshResult {
   ok: boolean,
-  mode: "observe" | "disabled",
+  mode: "observe" | "write" | "disabled",
   status: "active" | "unavailable" | "closed" | "unsupported",
   reason: string,
   changed: boolean,
@@ -93,12 +93,26 @@ WorkspaceRefreshResult {
 Forces a full observation of the fork's native multi-root state (session main
 selections, references, worktrees of the involved projects) and returns the
 canonical directory set plus the pending diff against the Workspace store.
-The bridge is observe-only: it never writes the store. `pending` is the exact
-set a later bridge write mode would add, always through the `harr workspace
-sync` CLI path (see the mutation rule below). The refresh + verify step after
-an externally created `git worktree` is `workspace.refresh` followed by
-reading `pending`/diagnostics — it replaces manual path registration for
-OpenCode sessions.
+
+The bridge has three `nativeBridge` modes (managed plugin option):
+
+- `observe` — records the diff into the WAL sidecar only; `pending` is the exact
+  set a write mode would add. `pending` survives restarts.
+- `write` — after each observation, non-empty `pending` is flushed through the
+  standard `harr workspace sync` CLI (`harrBin` plugin option; primary passed
+  first), then the store is re-read to verify every path landed. Successful
+  paths move to the WAL `applied` history; failures stay `pending` with
+  diagnostics (`bridge.flush-error` / `bridge.flush-verify-failed`) and are
+  retried on the next trigger. In write mode the Plugin does NOT inject
+  References into the host (the reference sync runs with `inject: false`,
+  withdraws the ownership journal once and installs no store watcher) — the
+  host's native root state is the source and the store is its mirror.
+- `disabled` — no bridge; legacy reference injection only.
+
+The refresh + verify step after an externally created `git worktree` is
+`workspace.refresh` followed by reading `pending`/diagnostics (or simply
+waiting for the ≤30s poll in write mode) — in write mode it replaces manual
+path registration for OpenCode sessions.
 
 ## Event (v1)
 
