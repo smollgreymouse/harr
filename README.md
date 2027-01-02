@@ -10,7 +10,109 @@
 
 <br clear="all">
 
-A global harness for token-efficient MCP infrastructure.
+[![CI](https://github.com/smollgreymouse/harr/actions/workflows/selftest.yml/badge.svg?branch=master)](https://github.com/smollgreymouse/harr/actions/workflows/selftest.yml)
+[![Release](https://img.shields.io/github/v/release/smollgreymouse/harr)](https://github.com/smollgreymouse/harr/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+**Harr is a global harness for token-efficient MCP infrastructure.** It routes
+MCP tool schemas for Codex, OpenCode and ZCode through a LeanCTX gateway with
+CodeGraph behind it, so agents keep a small core tool surface instead of loading
+every MCP schema into context on every turn.
+
+### The problem
+
+MCP servers register their full tool schemas into the agent context before work
+starts. With a dozen specialized servers, that is tens of thousands of tokens
+spent on tool definitions. Harr keeps **LeanCTX** and **CodeGraph** as the
+required baseline, puts every optional MCP (GitLab, Grafana, Kibana, Jira,
+Redash, Z.ai web tools, named Ein executors) behind the gateway, and exposes
+them on demand through `ctx_tools`.
+
+In the reproducible benchmark ([benchmarks/token-economy](benchmarks/token-economy/README.md)),
+the persistent MCP tool catalog drops from **39,873 tokens / 216 tools** to
+**1,328 tokens / 6 core tools** — **96.7% fewer** tokens before the first prompt.
+
+### Architecture
+
+```text
+Codex / OpenCode / ZCode
+        │  small persistent tool surface
+        ▼
+     LeanCTX 3.11.0 Harr unified build   (required)
+        │
+        ├── stdio ─────────▶ CodeGraph 1.5.0   (required)
+        ├── stdio on demand ▶ GitLab · Grafana · Kibana · Jira · Redash · Ein
+        └── https on demand ▶ Z.ai Web Search / Web Reader / Zread
+```
+
+Full component ownership and routing details: [Design](#design).
+
+### Quickstart (2 minutes)
+
+Linux / macOS:
+
+```bash
+git clone https://github.com/smollgreymouse/harr.git
+cd harr
+./install.sh --clean --start
+```
+
+Windows PowerShell:
+
+```powershell
+git clone https://github.com/smollgreymouse/harr.git
+cd harr
+.\install.ps1 -Clean -Start
+```
+
+Then check the harness:
+
+```bash
+harr status
+```
+
+The installer takes clean ownership of the global agent layer after saving a
+rollback snapshot. Choose optional MCPs in the interactive selector, or pass
+`--clean --all` / `--clean --mcp none` for headless installs; change the
+selection later with `harr mcp configure`, and roll everything back with
+`harr uninstall`. Debian packages and portable archives are published on the
+[Releases](https://github.com/smollgreymouse/harr/releases) page.
+
+<p align="center">
+  <img src="docs/demo.svg" alt="harr status terminal demo" width="760">
+</p>
+
+### Key features
+
+- **Token-efficient MCP gateway** — required LeanCTX + CodeGraph baseline;
+  optional MCPs load on demand behind one gateway with secret-aware routing.
+- **One MCP registry for every platform** — `common/mcp/registry.json` drives
+  Linux, macOS and Windows installs, lifecycle, routing policy and skills.
+- **Workspace roots for agents** — `harr workspace add/remove/sync`, cooperative
+  owner notes, strict/rootless modes, and an OpenCode 2 multi-root References
+  plugin.
+- **Code intelligence** — CodeGraph cross-file structure, callers and impact
+  analysis behind the gateway.
+- **Managed surrounding services** — host Git service (`harr git ...`),
+  `harr kubectl ...`, read-only Kibana, Jira, Grafana, GitLab, Redash and Z.ai
+  web MCPs with per-service secrets.
+- **Optional agent orchestration** — a persistent `$asa` architect for
+  Codex/OpenCode/ZCode and user-named Ein CLI executors.
+- **Reversible takeover** — rollback snapshot, `harr uninstall`, and an
+  MCP-only mode (`harr agents harness disable`).
+- **Linux, macOS, Windows** — shared platform-independent assets, native
+  installers, `.deb`/`.tar.gz` releases with SHA-256 checksums.
+
+### Documentation map
+
+- [Quickstart](#quickstart) — all install modes (interactive, headless, package)
+- [Installation and lifecycle](#installation-and-lifecycle)
+- [Harr Doctor](#harr-doctor)
+- [Commands](#commands)
+- [Design](#design)
+- [MCP and tool infrastructure](#mcp-and-tool-infrastructure)
+- [Token-economy benchmark](#token-economy-benchmark)
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [License](LICENSE)
 
 ## MCP-only mode
 
